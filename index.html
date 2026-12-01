@@ -483,6 +483,17 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 .form-tri { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 14px; }
 .form-tri .largo { grid-column: 1 / -1; }
+
+/* ===== Plantel e treinadores ===== */
+.plantel-treinadores { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin: 12px 0 16px; }
+.treinador-cartao { text-align: left; background: #fff; border: 1px solid #d9e0e8; border-radius: var(--raio); padding: 12px 14px; cursor: pointer; font: inherit; color: inherit; display: grid; gap: 4px; }
+.treinador-cartao .sub { font-size: .85rem; color: var(--muted); }
+.plantel-detalhe { display: none; }
+.plantel-detalhe span { display: block; }
+@media (max-width: 640px) {
+  .plantel-detalhe { display: block; font-size: .82rem; color: var(--muted); margin-top: 2px; }
+  .plantel-treinadores { grid-template-columns: 1fr; }
+}
 .secao-matriz { margin-bottom: 12px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -553,6 +564,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     <div id="lista" class="lista-tabela"></div>
     <section id="ecra-propostas" class="hidden"></section>
     <section id="ecra-matriz" class="hidden"></section>
+    <section id="ecra-plantel" class="hidden"></section>
   </section>
 </main>
 
@@ -821,6 +833,11 @@ function construirModalidades() {
   bm.setAttribute("role", "tab");
   bm.addEventListener("click", () => abrirMatriz());
   nav.append(bm);
+  const bt = el("button", "Plantel", "tab");
+  bt.dataset.codigo = "PLANTEL";
+  bt.setAttribute("role", "tab");
+  bt.addEventListener("click", () => abrirPlantel());
+  nav.append(bt);
   const bp = el("button", "Propostas", "tab");
   bp.dataset.codigo = "PROPOSTAS";
   bp.setAttribute("role", "tab");
@@ -1088,6 +1105,7 @@ function exportarLista() {
 
 async function selecionarClube(codigo) {
   if (vista === "matriz") return renderMatriz(codigo);
+  if (vista === "plantel") return renderPlantel(codigo);
   clubeAtivo = codigo;
   marcar($("tabs"), codigo);
   const pedido = ++pedidoAtual;
@@ -1332,22 +1350,24 @@ function blocoRequisitos(requisitos, genero) {
 }
 
 async function abrirFicha(i) {
-  const [{ data: insc, error: e1 }, { data: g, error: e2 }] = await Promise.all([
+  const [{ data: insc, error: e1 }, { data: g, error: e2 }, { data: trs, error: e3 }] = await Promise.all([
     sb.from("inscricoes")
       .select("id, escalao, nivel_proposto, proposto_em, nivel_confirmado, confirmado_em")
       .eq("id", i.id)
       .single(),
     sb.from("ginastas")
-      .select("nome, genero, categoria_sporttech, observacoes, data_nascimento, foto_path, confirmado_ano, clubes(nome), resultados(*)")
+      .select("nome, genero, categoria_sporttech, observacoes, data_nascimento, foto_path, confirmado_ano, treinador_id, clubes(nome), resultados(*)")
       .eq("id", i.ginastas.id)
       .single(),
+    sb.from("treinadores").select(SELECT_TREINADOR).eq("clube", i.ginastas.clube).order("nome_completo"),
   ]);
-  if (e1 || e2 || !insc || !g) {
+  if (e1 || e2 || e3 || !insc || !g) {
     mensagem("Não foi possível abrir a ficha.");
     return;
   }
   g.id = i.ginastas.id;
   g.clube = i.ginastas.clube;
+  g.treinadores = trs ?? [];
   g.fotoUrl = null;
   if (g.foto_path) {
     const { data: s } = await sb.storage.from("fotos").createSignedUrl(g.foto_path, 3600);
@@ -1507,6 +1527,8 @@ function preencherFicha(g, insc, requisitos, aviso) {
     corpo.append(bEditar, areaEdicao);
   }
 
+  corpo.append(el("h3", "Treinador pessoal"), blocoTreinadorPessoal(g, insc, requisitos));
+
   if (temNiveis()) {
     corpo.append(el("h3", `Elementos de referência · ${insc.escalao}`));
     corpo.append(blocoRequisitos(requisitos, g.genero));
@@ -1606,6 +1628,290 @@ function selectComValor(opcoes, valor, rotulo) {
   s.dataset.anterior = valor;
   if (rotulo) s.setAttribute("aria-label", rotulo);
   return s;
+}
+
+const SELECT_TREINADOR = "id, nome_completo, email, telefone, grau, numero_filiado, numero_cedula";
+const ORDEM_MODALIDADE = { TRI: 0, DMT: 1 };
+const podeEditarClube = (codigo) => ehAdmin() || perfil?.clube === codigo;
+
+function abrirPlantel() {
+  mostrarVista("plantel");
+  construirTabsClubes();
+  const visiveis = clubesVisiveis();
+  if (!visiveis.length) {
+    mensagem("Não há clubes para mostrar.");
+    return;
+  }
+  const inicial = visiveis.some((c) => c.codigo === clubeAtivo) ? clubeAtivo : visiveis[0].codigo;
+  selecionarClube(inicial);
+}
+
+const treinadorPessoal = (g, treinadores) => {
+  const escolhido = treinadores.find((t) => t.id === g.treinador_id);
+  if (escolhido) return escolhido.nome_completo;
+  if (treinadores.length === 1) return treinadores[0].nome_completo;
+  return treinadores.length ? "Por escolher na ficha" : "Sem treinador registado";
+};
+
+async function renderPlantel(codigo) {
+  clubeAtivo = codigo;
+  marcar($("tabs"), codigo);
+  const pedido = ++pedidoAtual;
+  const caixa = $("ecra-plantel");
+  caixa.replaceChildren();
+  limparMensagem();
+
+  const colunas = "id, escalao, ginastas!inner(id, nome, genero, clube, data_nascimento, foto_path, treinador_id)";
+  const [resT, resTRI, resDMT] = await Promise.all([
+    sb.from("treinadores").select(SELECT_TREINADOR).eq("clube", codigo).order("nome_completo"),
+    sb.from("inscricoes").select(colunas).eq("modalidade", "TRI").eq("ginastas.clube", codigo),
+    sb.from("inscricoes").select(colunas).eq("modalidade", "DMT").eq("ginastas.clube", codigo),
+  ]);
+  if (pedido !== pedidoAtual) return;
+  if (resT.error || resTRI.error || resDMT.error) {
+    mensagem("Não foi possível carregar o plantel.");
+    return;
+  }
+  const treinadores = resT.data ?? [];
+  const linhas = [
+    ...(resTRI.data ?? []).map((i) => ({ i, modalidade: "TRI" })),
+    ...(resDMT.data ?? []).map((i) => ({ i, modalidade: "DMT" })),
+  ].sort((a, b) => ORDEM_MODALIDADE[a.modalidade] - ORDEM_MODALIDADE[b.modalidade] || a.i.ginastas.nome.localeCompare(b.i.ginastas.nome, "pt"));
+
+  const caminhos = [...new Set(linhas.map((l) => l.i.ginastas.foto_path).filter(Boolean))];
+  const urls = new Map();
+  if (caminhos.length) {
+    const { data: lista } = await sb.storage.from("fotos").createSignedUrls(caminhos, 3600);
+    if (pedido !== pedidoAtual) return;
+    for (const u of lista ?? []) if (u.signedUrl) urls.set(u.path, u.signedUrl);
+  }
+  for (const l of linhas) l.i.ginastas.fotoUrl = urls.get(l.i.ginastas.foto_path) ?? null;
+
+  caixa.append(el("h2", `Plantel · ${nomeClube(codigo)}`));
+
+  caixa.append(el("h3", "Treinadores"));
+  const grelha = el("div", null, "plantel-treinadores");
+  if (!treinadores.length) grelha.append(el("p", "Ainda não há treinadores registados neste clube.", "vazio"));
+  for (const t of treinadores) {
+    const cartao = el("button", null, "treinador-cartao");
+    cartao.type = "button";
+    cartao.append(el("strong", t.nome_completo), el("span", t.grau ? `Grau ${t.grau}` : "Grau por indicar", "sub"));
+    cartao.addEventListener("click", () => abrirFichaTreinador(t, codigo));
+    grelha.append(cartao);
+  }
+  caixa.append(grelha);
+  if (podeEditarClube(codigo)) {
+    const novo = el("button", "Adicionar treinador", "secundario");
+    novo.type = "button";
+    novo.addEventListener("click", () => abrirFichaTreinador(null, codigo));
+    caixa.append(novo);
+  }
+
+  caixa.append(el("h3", "Ginastas da Seleção Territorial"));
+  if (!linhas.length) {
+    caixa.append(el("p", "Não há ginastas inscritos em Trampolim ou DMT neste clube.", "vazio"));
+    return;
+  }
+  const tabela = el("table", null, "tabela-ginastas");
+  const cabeca = el("tr");
+  for (const [nome, classe] of [["", "col-foto"], ["Ginasta", ""], ["Modalidade", "secundaria"], ["Escalão", "secundaria"], ["Treinador pessoal", "secundaria"]]) {
+    cabeca.append(el("th", nome, classe));
+  }
+  tabela.append(el("thead"), el("tbody"));
+  tabela.querySelector("thead").append(cabeca);
+  for (const l of linhas) {
+    const g = l.i.ginastas;
+    const tr = el("tr", null, "item");
+    tr.tabIndex = 0;
+    const celulaFoto = el("td", null, "col-foto");
+    celulaFoto.append(miniaturaGinasta(g));
+    const celulaNome = el("td");
+    celulaNome.append(el("strong", g.nome));
+    const detalhe = el("div", null, "plantel-detalhe");
+    detalhe.append(el("span", `${l.modalidade} · ${l.i.escalao}`), el("span", `Treinador: ${treinadorPessoal(g, treinadores)}`));
+    celulaNome.append(detalhe);
+    tr.append(
+      celulaFoto,
+      celulaNome,
+      el("td", l.modalidade, "secundaria"),
+      el("td", l.i.escalao, "secundaria"),
+      el("td", treinadorPessoal(g, treinadores), "secundaria"),
+    );
+    const abrir = async () => {
+      modalidadeAtiva = l.modalidade;
+      await abrirFicha(l.i);
+    };
+    tr.addEventListener("click", abrir);
+    tr.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") abrir();
+    });
+    tabela.querySelector("tbody").append(tr);
+  }
+  const caixaTabela = el("div", null, "tabela-caixa");
+  caixaTabela.append(tabela);
+  caixa.append(caixaTabela);
+}
+
+function blocoTreinadorPessoal(g, insc, requisitos) {
+  const tr = g.treinadores ?? [];
+  const bloco = el("div");
+  const escolhido = tr.find((t) => t.id === g.treinador_id);
+  if (!podeEditarGinasta(g) || tr.length <= 1) {
+    const texto = escolhido?.nome_completo ?? (tr.length === 1 ? tr[0].nome_completo : tr.length ? "Por escolher" : "Sem treinador registado neste clube.");
+    bloco.append(el("p", texto));
+    return bloco;
+  }
+  const sel = el("select");
+  sel.setAttribute("aria-label", "Treinador pessoal");
+  sel.append(opcao("", "Escolher treinador"));
+  for (const t of tr) sel.append(opcao(String(t.id), t.nome_completo));
+  sel.value = escolhido ? String(escolhido.id) : "";
+  const msg = el("div", null, "msg");
+  const guardar = el("button", "Guardar treinador");
+  guardar.type = "button";
+  guardar.addEventListener("click", async () => {
+    if (!sel.value) {
+      msg.textContent = "Escolha o treinador pessoal deste ginasta.";
+      msg.classList.add("erro");
+      return;
+    }
+    guardar.disabled = true;
+    const { error } = await sb.rpc("definir_treinador_ginasta", { p_id: g.id, p_treinador_id: Number(sel.value) });
+    guardar.disabled = false;
+    if (error) {
+      msg.textContent = "Não foi possível guardar o treinador.";
+      msg.classList.add("erro");
+      return;
+    }
+    g.treinador_id = Number(sel.value);
+    preencherFicha(g, insc, requisitos, "Treinador pessoal guardado.");
+    selecionarClube(clubeAtivo);
+  });
+  bloco.append(sel, msg, guardar);
+  return bloco;
+}
+
+function abrirFichaTreinador(t, codigo) {
+  preencherFichaTreinador(t, codigo);
+  $("ficha").showModal();
+}
+
+function preencherFichaTreinador(t, codigo, aviso) {
+  $("ficha-nome").textContent = t ? t.nome_completo : "Novo treinador";
+  $("ficha-clube").textContent = `${nomeClube(codigo)} · Treinador`;
+  const corpo = $("ficha-corpo");
+  corpo.replaceChildren();
+  if (aviso) corpo.append(el("div", aviso, "msg ok"));
+  if (!t) {
+    corpo.append(formularioTreinador(null, codigo));
+    return;
+  }
+  corpo.append(el("h3", "Dados"));
+  const dl = el("dl");
+  const campos = [
+    ["Nome completo", t.nome_completo],
+    ["Email", t.email],
+    ["Telefone", t.telefone],
+    ["Grau de treinador", t.grau ? `Grau ${t.grau}` : null],
+    ["Nº de filiado", t.numero_filiado],
+    ["Nº de cédula de treinador", t.numero_cedula],
+  ];
+  for (const [rotulo, valor] of campos) dl.append(el("dt", rotulo), el("dd", valor || "—"));
+  corpo.append(dl);
+  if (!podeEditarClube(codigo)) return;
+
+  const bEditar = el("button", "Editar dados", "secundario");
+  bEditar.type = "button";
+  const area = el("div");
+  bEditar.addEventListener("click", () => {
+    bEditar.hidden = true;
+    area.append(formularioTreinador(t, codigo));
+  });
+  const bApagar = el("button", "Apagar treinador", "secundario");
+  bApagar.type = "button";
+  bApagar.addEventListener("click", async () => {
+    if (!window.confirm(`Apagar o treinador ${t.nome_completo}?`)) return;
+    const { error } = await sb.from("treinadores").delete().eq("id", t.id);
+    if (error) {
+      corpo.prepend(el("div", "Não foi possível apagar o treinador.", "msg erro"));
+      return;
+    }
+    $("ficha").close();
+    selecionarClube(clubeAtivo);
+  });
+  corpo.append(bEditar, bApagar, area);
+}
+
+function formularioTreinador(t, codigo) {
+  const form = el("form", null, "form-tri");
+  const inNome = el("input");
+  inNome.type = "text";
+  inNome.required = true;
+  inNome.value = t?.nome_completo ?? "";
+  const inEmail = el("input");
+  inEmail.type = "email";
+  inEmail.value = t?.email ?? "";
+  const inTelefone = el("input");
+  inTelefone.type = "tel";
+  inTelefone.value = t?.telefone ?? "";
+  const selGrau = el("select");
+  selGrau.setAttribute("aria-label", "Grau de treinador");
+  selGrau.append(opcao("", "Grau por indicar"), opcao("1", "Grau 1"), opcao("2", "Grau 2"), opcao("3", "Grau 3"));
+  selGrau.value = t?.grau ? String(t.grau) : "";
+  const inFiliado = el("input");
+  inFiliado.type = "text";
+  inFiliado.value = t?.numero_filiado ?? "";
+  const inCedula = el("input");
+  inCedula.type = "text";
+  inCedula.value = t?.numero_cedula ?? "";
+  const msg = el("div", null, "msg");
+  const guardar = el("button", t ? "Guardar treinador" : "Adicionar treinador");
+  guardar.type = "submit";
+  const cancelar = el("button", "Cancelar", "secundario");
+  cancelar.type = "button";
+  cancelar.addEventListener("click", () => (t ? preencherFichaTreinador(t, codigo) : $("ficha").close()));
+  form.append(
+    campo("Nome completo", inNome),
+    campo("Email", inEmail),
+    campo("Telefone", inTelefone),
+    campo("Grau de treinador", selGrau),
+    campo("Nº de filiado", inFiliado),
+    campo("Nº de cédula de treinador", inCedula),
+    msg,
+    guardar,
+    cancelar,
+  );
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const nome = inNome.value.trim();
+    if (!nome) {
+      msg.textContent = "Escreva o nome completo do treinador.";
+      msg.classList.add("erro");
+      return;
+    }
+    const dados = {
+      nome_completo: nome,
+      email: inEmail.value.trim() || null,
+      telefone: inTelefone.value.trim() || null,
+      grau: selGrau.value ? Number(selGrau.value) : null,
+      numero_filiado: inFiliado.value.trim() || null,
+      numero_cedula: inCedula.value.trim() || null,
+    };
+    guardar.disabled = true;
+    const res = t
+      ? await sb.from("treinadores").update(dados).eq("id", t.id)
+      : await sb.from("treinadores").insert({ ...dados, clube: codigo });
+    guardar.disabled = false;
+    if (res.error) {
+      msg.textContent = "Não foi possível guardar o treinador. Confirme os campos e tente de novo.";
+      msg.classList.add("erro");
+      return;
+    }
+    $("ficha").close();
+    selecionarClube(clubeAtivo);
+  });
+  return form;
 }
 
 function abrirMatriz() {
@@ -1916,9 +2222,11 @@ function mostrarVista(v) {
   vista = v;
   const inscricoes = v === "inscricoes";
   const matriz = v === "matriz";
+  const plantel = v === "plantel";
   $("tabs").classList.toggle("hidden", v === "propostas");
   $("lista").classList.toggle("hidden", !inscricoes);
   $("ecra-matriz").classList.toggle("hidden", !matriz);
+  $("ecra-plantel").classList.toggle("hidden", !plantel);
   $("ecra-propostas").classList.toggle("hidden", v !== "propostas");
   if (!inscricoes) {
     pedidoAtual++; // descarta respostas de listas que ainda estavam a chegar
@@ -1930,8 +2238,9 @@ function mostrarVista(v) {
     limparMensagem();
   }
   if (!matriz) $("ecra-matriz").replaceChildren();
-  if (matriz) $("foto-aparelho").classList.add("hidden");
-  marcar($("modalidades"), inscricoes ? modalidadeAtiva : matriz ? "MATRIZ" : "PROPOSTAS");
+  if (!plantel) $("ecra-plantel").replaceChildren();
+  if (matriz || plantel) $("foto-aparelho").classList.add("hidden");
+  marcar($("modalidades"), inscricoes ? modalidadeAtiva : matriz ? "MATRIZ" : plantel ? "PLANTEL" : "PROPOSTAS");
 }
 
 async function abrirPropostas() {
