@@ -495,15 +495,8 @@ img.menu-icone { object-fit: contain; }
 .form-tri .largo { grid-column: 1 / -1; }
 
 /* ===== Plantel: aba lateral com uma página por clube ===== */
-.plantel-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 12px; }
-.plantel-lateral { display: grid; gap: 6px; position: sticky; top: 16px; }
-.plantel-clube {
-  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
-  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--raio-pequeno);
-  padding: 10px 12px; font: inherit; font-weight: 600; cursor: pointer;
-}
-.plantel-clube[aria-selected="true"] { background: var(--brand); color: #fff; border-color: var(--brand); }
-.plantel-clube-logo { width: 30px; height: 30px; object-fit: contain; background: #fff; border-radius: 50%; padding: 2px; flex: none; }
+.clube-logo-pequeno { width: 28px; height: 28px; object-fit: contain; vertical-align: middle; margin-right: 8px; }
+.voltar-clubes { margin-bottom: 12px; }
 .plantel-cabecalho {
   display: flex; align-items: center; gap: 22px; margin-bottom: 4px; padding: 16px 20px;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--raio); box-shadow: var(--sombra);
@@ -534,9 +527,6 @@ img.menu-icone { object-fit: contain; }
   .treinador-dados dd { font-weight: 500; }
 }
 @media (max-width: 720px) {
-  .plantel-layout { grid-template-columns: 1fr; gap: 10px; }
-  .plantel-lateral { display: flex; overflow-x: auto; position: static; padding-bottom: 4px; }
-  .plantel-clube { width: auto; flex: none; }
   .plantel-logo { width: 84px; height: 84px; }
   .plantel-treinadores { grid-template-columns: 1fr; }
   .plantel-detalhe { display: block; font-size: .82rem; color: var(--muted); margin-top: 2px; }
@@ -2325,41 +2315,91 @@ function formularioTreinador(t, codigo) {
 
 // ---------- Geral: plantel de cada clube (treinadores e ginastas) ----------
 
+// Geral: o selecionador vê a visão de todos os clubes; cada clube vê o seu plantel.
 function abrirGeral() {
   mostrarVista("geral");
+  if (ehAdmin()) return renderVisaoClubes();
   const visiveis = clubesVisiveis();
   if (!visiveis.length) {
     mensagem("Não há clubes para mostrar.");
     return;
   }
-  const inicial = visiveis.some((c) => c.codigo === clubeAtivo) ? clubeAtivo : visiveis[0].codigo;
-  selecionarClube(inicial);
+  selecionarClube(visiveis[0].codigo);
 }
 
-// Lista lateral de clubes: só o selecionador a vê; um clube tem apenas o seu.
-function listaClubesGeral(codigo) {
-  const lateral = el("nav", null, "plantel-lateral");
-  lateral.setAttribute("role", "tablist");
-  lateral.setAttribute("aria-label", "Clubes");
-  lateral.setAttribute("aria-orientation", "vertical");
-  for (const c of clubesVisiveis()) {
-    const b = el("button", null, "plantel-clube");
-    b.type = "button";
-    b.dataset.codigo = c.codigo;
-    b.setAttribute("role", "tab");
+// Visão do selecionador: uma linha por clube, com contagens. Clicar abre o plantel desse clube.
+async function renderVisaoClubes() {
+  clubeAtivo = null;
+  const pedido = ++pedidoAtual;
+  const lista = $("lista");
+  lista.replaceChildren();
+  painelAtual?.remove();
+  painelAtual = null;
+  barraAtual?.remove();
+  barraAtual = null;
+  limparMensagem();
+
+  const [resTreinadores, resInscricoes] = await Promise.all([
+    sb.from("treinadores").select("clube"),
+    sb.from("inscricoes").select(SELECT_TODOS),
+  ]);
+  if (pedido !== pedidoAtual) return;
+  if (resTreinadores.error || resInscricoes.error) {
+    mensagem("Não foi possível carregar os clubes.");
+    return;
+  }
+
+  const contagem = new Map(clubes.map((c) => [c.codigo, { treinadores: 0, tri: 0, dmt: 0, pendentes: new Set() }]));
+  for (const t of resTreinadores.data ?? []) {
+    const c = contagem.get(t.clube);
+    if (c) c.treinadores += 1;
+  }
+  for (const i of resInscricoes.data ?? []) {
+    const c = contagem.get(i.ginastas.clube);
+    if (!c) continue;
+    if (i.modalidade === "TRI") c.tri += 1;
+    if (i.modalidade === "DMT") c.dmt += 1;
+    if (estadoSelecao(i).classe === "pendente" || i.ginastas.confirmado_ano < anoAtual()) c.pendentes.add(i.ginastas.id);
+  }
+
+  const titulo = el("div");
+  titulo.append(el("h2", "Clubes na Seleção Territorial"), el("p", "Clique num clube para ver o plantel.", "plantel-subtitulo"));
+
+  const tabelaEl = el("table", null, "tabela-ginastas");
+  const cabeca = el("tr");
+  for (const [nome, classe, dica] of [["Clube", "", ""], ["Treinadores", "", ""], ["Trampolim", "", "Ginastas inscritos em Trampolim"], ["DMT", "", "Ginastas inscritos em DMT"], ["Pendentes", "", "Ginastas com inscrição Proposta ou por reconfirmar"]]) {
+    const th = el("th", nome, classe);
+    th.scope = "col";
+    if (dica) th.title = dica;
+    cabeca.append(th);
+  }
+  tabelaEl.append(el("thead"), el("tbody"));
+  tabelaEl.querySelector("thead").append(cabeca);
+
+  for (const c of clubes) {
+    const n = contagem.get(c.codigo);
+    const tr = el("tr", null, "item");
+    tr.tabIndex = 0;
+    tr.dataset.codigo = c.codigo;
+    const celulaClube = el("td");
     if (LOGOS[c.codigo]) {
-      const logo = el("img");
+      const logo = el("img", null, "clube-logo-pequeno");
       logo.src = LOGOS[c.codigo];
       logo.alt = "";
-      logo.className = "plantel-clube-logo";
-      b.append(logo);
+      celulaClube.append(logo);
     }
-    b.append(c.nome);
-    b.addEventListener("click", () => selecionarClube(c.codigo));
-    lateral.append(b);
+    celulaClube.append(c.nome);
+    tr.append(celulaClube, el("td", String(n.treinadores)), el("td", String(n.tri)), el("td", String(n.dmt)), el("td", String(n.pendentes.size)));
+    const abrir = () => selecionarClube(c.codigo);
+    tr.addEventListener("click", abrir);
+    tr.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") abrir();
+    });
+    tabelaEl.querySelector("tbody").append(tr);
   }
-  marcar(lateral, codigo);
-  return lateral;
+  const caixa = el("div", null, "tabela-caixa");
+  caixa.append(tabelaEl);
+  lista.append(titulo, caixa);
 }
 
 function cabecalhoClube(codigo) {
@@ -2491,14 +2531,16 @@ async function renderGeral(codigo) {
   for (const g of grupos) g.ginasta.fotoUrl = urlsFotos.get(g.ginasta.foto_path) ?? null;
 
   const pagina = el("div", null, "plantel-pagina");
-  pagina.append(cabecalhoClube(codigo), secaoTreinadores(codigo, treinadores), secaoGinastas(grupos, treinadores));
   if (ehAdmin()) {
-    const layout = el("div", null, "plantel-layout");
-    layout.append(listaClubesGeral(codigo), pagina);
-    lista.append(layout);
-  } else {
-    lista.append(pagina);
+    const topo = el("div", null, "voltar-clubes");
+    const voltar = el("button", "← Todos os clubes", "secundario");
+    voltar.type = "button";
+    voltar.addEventListener("click", () => abrirGeral());
+    topo.append(voltar);
+    pagina.append(topo);
   }
+  pagina.append(cabecalhoClube(codigo), secaoTreinadores(codigo, treinadores), secaoGinastas(grupos, treinadores));
+  lista.append(pagina);
 }
 
 // Geral e modalidades mostram a lista; propostas e as secções em preparação têm ecrã próprio.
