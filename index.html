@@ -106,8 +106,11 @@
   #barra { display: flex; align-items: center; gap: 10px; }
   #quem {
     font-size: .88rem;
+    line-height: 1.2;
+    white-space: nowrap;
     background: rgba(255, 255, 255, .14);
-    padding: 5px 12px;
+    border: 1px solid transparent;
+    padding: 6px 14px;
     border-radius: 999px;
   }
   header #sair,
@@ -506,15 +509,16 @@ img.menu-icone { object-fit: contain; }
 .plantel-subtitulo { margin: 4px 0 0; color: var(--muted); }
 .plantel-secao { margin-top: 22px; }
 .plantel-secao > h3 { margin: 0 0 10px; }
-.plantel-treinadores { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.plantel-treinadores { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; margin-bottom: 12px; }
 .treinador-ficha {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--raio); box-shadow: var(--sombra);
   padding: 14px 16px; display: grid; gap: 8px; align-content: start;
 }
 .treinador-ficha h4 { margin: 0; font-size: 1.02rem; }
-.treinador-dados { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: .92rem; }
-.treinador-dados dt { color: var(--muted); }
-.treinador-dados dd { margin: 0; overflow-wrap: anywhere; }
+.treinador-dados { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 0; font-size: .92rem; }
+.treinador-dados dt { color: var(--muted); font-size: .78rem; }
+.treinador-dados .largo { grid-column: 1 / -1; }
+.treinador-dados dd { margin: 0; overflow-wrap: anywhere; font-weight: 500; }
 .treinador-dados a { color: var(--accent); }
 .plantel-detalhe { display: none; }
 .plantel-detalhe span { display: block; }
@@ -522,9 +526,9 @@ img.menu-icone { object-fit: contain; }
   .plantel-cabecalho { gap: 14px; }
   .plantel-cabecalho h2 { font-size: 1.3rem; }
   .plantel-logo { width: 96px; height: 96px; }
-  .treinador-dados { grid-template-columns: 1fr; gap: 0; }
-  .treinador-dados dt { font-size: .78rem; margin-top: 6px; }
-  .treinador-dados dd { font-weight: 500; }
+}
+@media (max-width: 560px) {
+  .treinador-dados { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 }
 @media (max-width: 720px) {
   .plantel-logo { width: 84px; height: 84px; }
@@ -2125,7 +2129,8 @@ function cartaoTreinador(t, codigo) {
   const cartao = el("article", null, "treinador-ficha");
   cartao.append(el("h4", t.nome_completo));
   const dl = el("dl", null, "treinador-dados");
-  const linha = (rotulo, valor, endereco) => {
+  const linha = (rotulo, valor, endereco, largo = false) => {
+    const dt = el("dt", rotulo);
     const dd = el("dd");
     if (valor && endereco) {
       const a = el("a", valor);
@@ -2134,9 +2139,13 @@ function cartaoTreinador(t, codigo) {
     } else {
       dd.textContent = valor || "—";
     }
-    dl.append(el("dt", rotulo), dd);
+    if (largo) {
+      dt.classList.add("largo");
+      dd.classList.add("largo");
+    }
+    dl.append(dt, dd);
   };
-  linha("Email", t.email, t.email ? `mailto:${t.email}` : null);
+  linha("Email", t.email, t.email ? `mailto:${t.email}` : null, true);
   linha("Telefone", t.telefone, t.telefone ? `tel:${t.telefone.replace(/\s+/g, "")}` : null);
   linha("Grau de treinador", t.grau ? String(t.grau) : null);
   linha("Nº de filiado", t.numero_filiado);
