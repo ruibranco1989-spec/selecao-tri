@@ -384,6 +384,9 @@
     dt { margin-top: 8px; }
     .ficha-cab, .ficha-corpo { padding-left: 16px; padding-right: 16px; }
   }
+.foto-aparelho { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 12px 0; }
+.foto-aparelho img { width: 100%; max-height: 320px; object-fit: cover; border-radius: var(--raio); }
+.foto-aparelho figcaption { grid-column: 1 / -1; color: var(--muted); font-size: 0.9rem; }
 </style>
 </head>
 <body>
@@ -415,6 +418,7 @@
   <section id="ecra-app" class="hidden">
     <div id="modalidades" class="tabs" role="tablist"></div>
     <div id="tabs" class="tabs" role="tablist"></div>
+    <figure id="foto-aparelho" class="foto-aparelho hidden"></figure>
     <div id="mensagem" class="card vazio hidden"></div>
     <ul id="lista" class="lista"></ul>
     <section id="ecra-propostas" class="hidden"></section>
@@ -712,8 +716,34 @@ function construirTabsClubes() {
   }
 }
 
+const FOTOS_APARELHO = {
+  DMT: { fotos: ["imagens/dmt-1.jpg", "imagens/dmt-2.jpg"], legenda: "Duplo mini-trampolim" },
+};
+
+function mostrarFotoAparelho(codigo) {
+  const caixa = $("foto-aparelho");
+  const info = FOTOS_APARELHO[codigo];
+  caixa.replaceChildren();
+  if (!info) {
+    caixa.classList.add("hidden");
+    return;
+  }
+  for (const src of info.fotos) {
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = `Aparelho: ${info.legenda}`;
+    img.loading = "lazy";
+    caixa.append(img);
+  }
+  const legenda = document.createElement("figcaption");
+  legenda.textContent = info.legenda;
+  caixa.append(legenda);
+  caixa.classList.remove("hidden");
+}
+
 function selecionarModalidade(codigo) {
   modalidadeAtiva = codigo;
+  mostrarFotoAparelho(codigo);
   mostrarVista("inscricoes");
   construirTabsClubes();
   const visiveis = clubesVisiveis();
