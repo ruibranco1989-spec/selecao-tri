@@ -1346,6 +1346,9 @@ function formularioDados(g, insc, requisitos) {
   const txtObs = el("textarea");
   txtObs.rows = 3;
   txtObs.value = g.observacoes ?? "";
+  const inFoto = el("input");
+  inFoto.type = "file";
+  inFoto.accept = "image/*";
   const campoObs = campo("Observações", txtObs);
   campoObs.classList.add("largo");
   const msg = el("div", null, "msg");
@@ -1354,7 +1357,7 @@ function formularioDados(g, insc, requisitos) {
   const cancelar = el("button", "Cancelar", "secundario");
   cancelar.type = "button";
   cancelar.addEventListener("click", () => preencherFicha(g, insc, requisitos));
-  form.append(campo("Nome", inNome), campo("Género", selGenero), campo("Data de nascimento", inNasc), campoObs, msg, guardar, cancelar);
+  form.append(campo("Nome", inNome), campo("Género", selGenero), campo("Data de nascimento", inNasc), campo("Foto", inFoto), campoObs, msg, guardar, cancelar);
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1365,18 +1368,41 @@ function formularioDados(g, insc, requisitos) {
       return;
     }
     guardar.disabled = true;
-    const { error } = await sb.rpc("atualizar_dados_ginasta", {
+    const ficheiro = inFoto.files[0];
+    let fotoNova = null;
+    if (ficheiro) {
+      const ext = (ficheiro.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+      const caminho = `${g.clube}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error: eFoto } = await sb.storage.from("fotos").upload(caminho, ficheiro, { contentType: ficheiro.type || "image/jpeg" });
+      if (eFoto) {
+        guardar.disabled = false;
+        msg.textContent = "Não foi possível enviar a foto.";
+        msg.classList.add("erro");
+        return;
+      }
+      fotoNova = caminho;
+    }
+    const { error: eDados } = await sb.rpc("atualizar_dados_ginasta", {
       p_id: g.id,
       p_nome: nome,
       p_genero: selGenero.value,
       p_data_nascimento: inNasc.value || null,
       p_observacoes: txtObs.value.trim() || null,
     });
+    let erro = eDados;
+    if (!erro && fotoNova) {
+      ({ error: erro } = await sb.rpc("atualizar_foto_ginasta", { p_id: g.id, p_foto_path: fotoNova }));
+    }
     guardar.disabled = false;
-    if (error) {
+    if (erro) {
       msg.textContent = "Não foi possível guardar os dados. Confirme os campos e tente de novo.";
       msg.classList.add("erro");
       return;
+    }
+    if (fotoNova) {
+      g.foto_path = fotoNova;
+      const { data: s } = await sb.storage.from("fotos").createSignedUrl(fotoNova, 3600);
+      g.fotoUrl = s?.signedUrl ?? null;
     }
     Object.assign(g, { nome, genero: selGenero.value, data_nascimento: inNasc.value || null, observacoes: txtObs.value.trim() || null });
     preencherFicha(g, insc, requisitos, "Dados guardados.");
