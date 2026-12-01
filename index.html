@@ -516,9 +516,6 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .plantel-detalhe { display: none; }
 .plantel-detalhe span { display: block; }
 @media (max-width: 960px) {
-  .plantel-layout { grid-template-columns: 1fr; gap: 10px; }
-  .plantel-lateral { display: flex; overflow-x: auto; position: static; padding-bottom: 4px; }
-  .plantel-clube { width: auto; flex: none; }
   .plantel-cabecalho { gap: 14px; }
   .plantel-cabecalho h2 { font-size: 1.3rem; }
   .plantel-logo { width: 96px; height: 96px; }
@@ -526,7 +523,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .treinador-dados dt { font-size: .78rem; margin-top: 6px; }
   .treinador-dados dd { font-weight: 500; }
 }
-@media (max-width: 640px) {
+@media (max-width: 720px) {
+  .plantel-layout { grid-template-columns: 1fr; gap: 10px; }
+  .plantel-lateral { display: flex; overflow-x: auto; position: static; padding-bottom: 4px; }
+  .plantel-clube { width: auto; flex: none; }
   .plantel-logo { width: 84px; height: 84px; }
   .plantel-treinadores { grid-template-columns: 1fr; }
   .plantel-detalhe { display: block; font-size: .82rem; color: var(--muted); margin-top: 2px; }
