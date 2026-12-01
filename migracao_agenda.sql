@@ -1,1 +1,1 @@
-sql
+migracao_agenda.sql
