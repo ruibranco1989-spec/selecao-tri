@@ -312,6 +312,7 @@
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 0; }
   dt { color: var(--muted); font-size: .9rem; }
   dd { margin: 0; }
+  .ficha-corpo dl { grid-template-columns: minmax(11rem, 14rem) 1fr; }
   .foto {
     width: 112px;
     height: 112px;
@@ -388,7 +389,7 @@
     .card { padding: 16px; }
     .login { margin: 28px auto; }
     .lista { grid-template-columns: 1fr; }
-    dl { grid-template-columns: 1fr; gap: 2px; }
+    dl, .ficha-corpo dl { grid-template-columns: 1fr; gap: 2px; }
     dt { margin-top: 8px; }
     .ficha-cab, .ficha-corpo { padding-left: 16px; padding-right: 16px; }
   }
@@ -532,6 +533,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .plantel-detalhe { display: block; font-size: .82rem; color: var(--muted); margin-top: 2px; }
 }
 .secao-matriz { margin-bottom: 12px; }
+.marca-folha { text-align: center; font-weight: 700; font-size: 1.05rem; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
@@ -1357,7 +1359,7 @@ function painelNivel(insc) {
 async function carregarRequisitos(escalao) {
   const { data, error } = await sb
     .from("requisitos")
-    .select("nivel, rotulo, genero, momento, codigo, posicoes, observacao")
+    .select("id, nivel, rotulo, genero, momento, codigo, posicoes, observacao")
     .eq("modalidade", modalidadeAtiva)
     .eq("escalao", escalao);
   return error ? [] : (data ?? []);
@@ -1386,6 +1388,70 @@ function blocoRequisitos(requisitos, genero) {
   return frag;
 }
 
+const dadosLista = (campos) => {
+  const dl = el("dl");
+  for (const [rotulo, valor] of campos) {
+    const vazio = valor === null || valor === undefined || valor === "";
+    dl.append(el("dt", rotulo), el("dd", vazio ? "—" : String(valor)));
+  }
+  return dl;
+};
+
+function folhaDmt(requisitos, genero, marcas) {
+  const frag = el("div");
+  const filtrados = requisitos.filter((r) => r.genero === genero);
+  if (!filtrados.length) {
+    frag.append(el("p", "Sem elementos de referência para este escalão.", "vazio"));
+    return frag;
+  }
+  const grupos = new Map();
+  for (const r of filtrados) {
+    const chave = r.rotulo ? `${r.nivel} (${r.rotulo})` : r.nivel;
+    if (!grupos.has(chave)) grupos.set(chave, []);
+    grupos.get(chave).push(r);
+  }
+  for (const [titulo, linhas] of grupos) {
+    frag.append(el("h4", titulo));
+    frag.append(tabela(
+      ["Elemento", "Posição", "Momento", "Marca"],
+      linhas.map((r) => {
+        const estado = marcas.get(r.id);
+        const marca = estado === "Cumprido" ? "X" : estado === "Em aprendizagem" ? "A" : "";
+        return [celula(r.codigo), celula(r.posicoes), celula(r.momento), celula(marca, "marca-folha")];
+      }),
+    ));
+  }
+  return frag;
+}
+
+function folhaTri(declaracoes) {
+  if (!declaracoes.length) return el("p", "Sem elementos declarados.", "vazio");
+  return tabela(
+    ["Data", "Divisão", "Tipo", "Elemento", "Estado", "Cumpre"],
+    declaracoes.map((d) => [
+      celula(dataCurta(d.data_registo)),
+      celula(d.divisao),
+      celula(d.tipo),
+      celula(d.elemento),
+      celula(d.estado),
+      celula(d.cumpre),
+    ]),
+  );
+}
+
+async function carregarMarcasFicha(ginastaId) {
+  if (temNiveis()) {
+    const { data } = await sb.from("avaliacoes_dmt").select("requisito_id, estado").eq("ginasta_id", ginastaId);
+    return { dmt: new Map((data ?? []).map((a) => [a.requisito_id, a.estado])) };
+  }
+  const { data } = await sb
+    .from("declaracoes_tri")
+    .select("data_registo, divisao, tipo, elemento, estado, cumpre")
+    .eq("ginasta_id", ginastaId)
+    .order("data_registo");
+  return { tri: data ?? [] };
+}
+
 async function abrirFicha(i) {
   const [{ data: insc, error: e1 }, { data: g, error: e2 }, { data: trs, error: e3 }] = await Promise.all([
     sb.from("inscricoes")
@@ -1393,7 +1459,7 @@ async function abrirFicha(i) {
       .eq("id", i.id)
       .single(),
     sb.from("ginastas")
-      .select("nome, genero, categoria_sporttech, observacoes, data_nascimento, foto_path, confirmado_ano, treinador_id, clubes(nome), resultados(*)")
+      .select("nome, genero, categoria_sporttech, observacoes, data_nascimento, foto_path, confirmado_ano, treinador_id, numero_filiado, licenca_fig, anos_pratica, participacoes_distritais, participacoes_nacionais, participacoes_internacionais, clubes(nome), resultados(*)")
       .eq("id", i.ginastas.id)
       .single(),
     sb.from("treinadores").select(SELECT_TREINADOR).eq("clube", i.ginastas.clube).order("nome_completo"),
@@ -1410,12 +1476,24 @@ async function abrirFicha(i) {
     const { data: s } = await sb.storage.from("fotos").createSignedUrl(g.foto_path, 3600);
     g.fotoUrl = s?.signedUrl ?? null;
   }
+  g.marcas = await carregarMarcasFicha(g.id);
   const requisitos = temNiveis() ? await carregarRequisitos(insc.escalao) : [];
   preencherFicha(g, insc, requisitos);
   $("ficha").showModal();
 }
 
 const podeEditarGinasta = (g) => ehAdmin() || perfil?.clube === g.clube;
+
+const numeroInput = (valor, min, max) => {
+  const input = el("input");
+  input.type = "number";
+  input.min = String(min);
+  if (max !== undefined) input.max = String(max);
+  input.step = "1";
+  input.inputMode = "numeric";
+  input.value = valor ?? "";
+  return input;
+};
 
 function formularioDados(g, insc, requisitos) {
   const form = el("form", null, "form-tri");
@@ -1427,12 +1505,22 @@ function formularioDados(g, insc, requisitos) {
   const inNasc = el("input");
   inNasc.type = "date";
   inNasc.value = g.data_nascimento ?? "";
-  const txtObs = el("textarea");
-  txtObs.rows = 3;
-  txtObs.value = g.observacoes ?? "";
+  const inFiliado = el("input");
+  inFiliado.type = "text";
+  inFiliado.value = g.numero_filiado ?? "";
+  const inLicenca = el("input");
+  inLicenca.type = "text";
+  inLicenca.value = g.licenca_fig ?? "";
+  const inAnos = numeroInput(g.anos_pratica, 0, 60);
+  const inDist = numeroInput(g.participacoes_distritais, 0);
+  const inNac = numeroInput(g.participacoes_nacionais, 0);
+  const inInt = numeroInput(g.participacoes_internacionais, 0);
   const inFoto = el("input");
   inFoto.type = "file";
   inFoto.accept = "image/*";
+  const txtObs = el("textarea");
+  txtObs.rows = 3;
+  txtObs.value = g.observacoes ?? "";
   const campoObs = campo("Observações", txtObs);
   campoObs.classList.add("largo");
   const msg = el("div", null, "msg");
@@ -1441,13 +1529,38 @@ function formularioDados(g, insc, requisitos) {
   const cancelar = el("button", "Cancelar", "secundario");
   cancelar.type = "button";
   cancelar.addEventListener("click", () => preencherFicha(g, insc, requisitos));
-  form.append(campo("Nome", inNome), campo("Género", selGenero), campo("Data de nascimento", inNasc), campo("Foto", inFoto), campoObs, msg, guardar, cancelar);
+  form.append(
+    campo("Nome completo", inNome),
+    campo("Género", selGenero),
+    campo("Data de nascimento", inNasc),
+    campo("Nº de filiado", inFiliado),
+    campo("Nº licença FIG", inLicenca),
+    campo("Anos de prática", inAnos),
+    campo("Participações distritais", inDist),
+    campo("Participações nacionais", inNac),
+    campo("Participações internacionais", inInt),
+    campo("Foto", inFoto),
+    campoObs,
+    msg,
+    guardar,
+    cancelar,
+  );
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const nome = inNome.value.trim();
     if (!nome) {
       msg.textContent = "Escreva o nome do ginasta.";
+      msg.classList.add("erro");
+      return;
+    }
+    const valorOpcional = (c) => (c.value.trim() === "" ? null : Number(c.value));
+    const anos = valorOpcional(inAnos);
+    const dist = valorOpcional(inDist);
+    const nac = valorOpcional(inNac);
+    const intl = valorOpcional(inInt);
+    if ([anos, dist, nac, intl].some((v) => v !== null && (!Number.isInteger(v) || v < 0))) {
+      msg.textContent = "Os números têm de ser inteiros e não negativos.";
       msg.classList.add("erro");
       return;
     }
@@ -1466,12 +1579,30 @@ function formularioDados(g, insc, requisitos) {
       }
       fotoNova = caminho;
     }
-    const { error: eDados } = await sb.rpc("atualizar_dados_ginasta", {
+    const dados = {
+      nome,
+      genero: selGenero.value,
+      data_nascimento: inNasc.value || null,
+      numero_filiado: inFiliado.value.trim() || null,
+      licenca_fig: inLicenca.value.trim() || null,
+      anos_pratica: anos,
+      participacoes_distritais: dist,
+      participacoes_nacionais: nac,
+      participacoes_internacionais: intl,
+      observacoes: txtObs.value.trim() || null,
+    };
+    const { error: eDados } = await sb.rpc("atualizar_ficha_ginasta", {
       p_id: g.id,
-      p_nome: nome,
-      p_genero: selGenero.value,
-      p_data_nascimento: inNasc.value || null,
-      p_observacoes: txtObs.value.trim() || null,
+      p_nome: dados.nome,
+      p_genero: dados.genero,
+      p_data_nascimento: dados.data_nascimento,
+      p_numero_filiado: dados.numero_filiado,
+      p_licenca_fig: dados.licenca_fig,
+      p_anos_pratica: dados.anos_pratica,
+      p_participacoes_distritais: dados.participacoes_distritais,
+      p_participacoes_nacionais: dados.participacoes_nacionais,
+      p_participacoes_internacionais: dados.participacoes_internacionais,
+      p_observacoes: dados.observacoes,
     });
     let erro = eDados;
     if (!erro && fotoNova) {
@@ -1479,7 +1610,9 @@ function formularioDados(g, insc, requisitos) {
     }
     guardar.disabled = false;
     if (erro) {
-      msg.textContent = "Não foi possível guardar os dados. Confirme os campos e tente de novo.";
+      msg.textContent = erro.message?.startsWith("Os ") || erro.message?.startsWith("As ") || erro.message?.startsWith("O ")
+        ? erro.message
+        : "Não foi possível guardar os dados. Confirme os campos e tente de novo.";
       msg.classList.add("erro");
       return;
     }
@@ -1488,7 +1621,7 @@ function formularioDados(g, insc, requisitos) {
       const { data: s } = await sb.storage.from("fotos").createSignedUrl(fotoNova, 3600);
       g.fotoUrl = s?.signedUrl ?? null;
     }
-    Object.assign(g, { nome, genero: selGenero.value, data_nascimento: inNasc.value || null, observacoes: txtObs.value.trim() || null });
+    Object.assign(g, dados);
     preencherFicha(g, insc, requisitos, "Dados guardados.");
     selecionarClube(clubeAtivo);
   });
@@ -1527,12 +1660,7 @@ function preencherFicha(g, insc, requisitos, aviso) {
     corpo.append(el("h3", "Confirmação"), bloco);
   }
 
-  if (temNiveis()) {
-    corpo.append(el("h3", "Nível"));
-    corpo.append(painelNivel(insc));
-  }
-
-  corpo.append(el("h3", "Dados"));
+  corpo.append(el("h3", "Informação pessoal"));
   if (g.fotoUrl) {
     const foto = el("img");
     foto.className = "foto";
@@ -1540,18 +1668,33 @@ function preencherFicha(g, insc, requisitos, aviso) {
     foto.src = g.fotoUrl;
     corpo.append(foto);
   }
-  const dl = el("dl");
-  const campos = [
-    ["Género", g.genero],
+  corpo.append(dadosLista([
+    ["Nome completo", g.nome],
     ["Data de nascimento", g.data_nascimento ? dataCurta(g.data_nascimento) : null],
-    ["Categoria (Sporttech)", g.categoria_sporttech],
-    ["Observações", g.observacoes],
-  ];
-  for (const [rotulo, valor] of campos) {
-    if (!valor) continue;
-    dl.append(el("dt", rotulo), el("dd", valor));
+    ["Nº de filiado", g.numero_filiado],
+    ["Nº licença FIG", g.licenca_fig],
+  ]));
+
+  corpo.append(el("h3", "Informação técnica"));
+  corpo.append(dadosLista([
+    ["Escalão", insc.escalao],
+    ["Anos de prática", g.anos_pratica != null ? `${g.anos_pratica} anos` : null],
+    ["Participações distritais", g.participacoes_distritais],
+    ["Participações nacionais", g.participacoes_nacionais],
+    ["Participações internacionais", g.participacoes_internacionais],
+  ]));
+  if (temNiveis()) {
+    corpo.append(el("h3", "Nível"));
+    corpo.append(painelNivel(insc));
   }
-  corpo.append(dl);
+
+  corpo.append(el("h3", "Elementos que executa"));
+  if (temNiveis()) {
+    corpo.append(el("p", "X = cumprido · A = em aprendizagem", "sub"));
+    corpo.append(folhaDmt(requisitos, g.genero, g.marcas?.dmt ?? new Map()));
+  } else {
+    corpo.append(folhaTri(g.marcas?.tri ?? []));
+  }
 
   if (podeEditarGinasta(g)) {
     const bEditar = el("button", "Editar dados", "secundario");
@@ -1565,11 +1708,6 @@ function preencherFicha(g, insc, requisitos, aviso) {
   }
 
   corpo.append(el("h3", "Treinador pessoal"), blocoTreinadorPessoal(g, insc, requisitos));
-
-  if (temNiveis()) {
-    corpo.append(el("h3", `Elementos de referência · ${insc.escalao}`));
-    corpo.append(blocoRequisitos(requisitos, g.genero));
-  }
 
   const resultados = (g.resultados ?? []).filter((r) => r.modalidade === modalidadeAtiva);
 
