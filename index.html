@@ -444,6 +444,42 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tab[aria-selected="true"], #tabs .tab[aria-selected="true"] {
   background: var(--brand); border-color: var(--brand); color: #fff; box-shadow: none;
 }
+/* ===== Agenda ===== */
+.agenda-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+.agenda-eventos h3, .agenda-calendario h3 { margin: 0; }
+.agenda-calendario { background: var(--surface); border: 1px solid var(--line); border-radius: var(--raio); box-shadow: var(--sombra); padding: 14px; }
+.agenda-mes { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.agenda-mes button { padding: 4px 12px; min-width: 40px; }
+.agenda-mes h3 { font-size: 1rem; text-align: center; }
+.agenda-grelha { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.agenda-grelha .cab { font-size: .72rem; color: var(--muted); text-align: center; padding: 4px 0; }
+.agenda-dia {
+  position: relative; aspect-ratio: 1; display: grid; place-items: center; padding: 0;
+  background: transparent; color: var(--ink); border: 1px solid transparent; border-radius: 10px;
+  font: inherit; font-size: .9rem; cursor: pointer; box-shadow: none;
+}
+.agenda-dia:hover { background: var(--brand-soft); transform: none; }
+.agenda-dia.hoje { border-color: var(--brand); font-weight: 700; }
+.agenda-dia.selecionado { background: var(--brand); color: #fff; }
+.agenda-dia.tem-eventos::after {
+  content: ""; position: absolute; bottom: 5px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px;
+  border-radius: 50%; background: var(--accent);
+}
+.agenda-dia.selecionado.tem-eventos::after { background: #fff; }
+.agenda-dia:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.agenda-eventos > .secundario { margin: 8px 0 12px; }
+.agenda-lista { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.agenda-lista li {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--raio-pequeno);
+  padding: 12px 14px; display: grid; gap: 2px;
+}
+.agenda-lista .hora { font-size: .82rem; color: var(--muted); font-weight: 600; }
+.agenda-lista .local { font-size: .88rem; color: var(--muted); }
+@media (max-width: 960px) {
+  .agenda-layout { grid-template-columns: 1fr; }
+  .agenda-calendario { order: -1; }
+}
+
 /* ===== Menu lateral (secções da aplicação) ===== */
 main:has(#ecra-app:not(.hidden)) { max-width: 1180px; }
 #ecra-app { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
@@ -620,6 +656,7 @@ img.menu-icone { object-fit: contain; }
       <div id="lista" class="lista-tabela"></div>
       <section id="ecra-propostas" class="hidden"></section>
       <section id="ecra-placeholder" class="card hidden"></section>
+      <section id="ecra-agenda" class="hidden"></section>
     </div>
   </section>
 </main>
@@ -889,7 +926,6 @@ const ICONES_MENU = {
 
 // Secções ainda sem conteúdo definido
 const PLACEHOLDERS = {
-  agenda: "Agenda",
   encontros: "Encontros",
   rankings: "Rankings",
   convocatorias: "Convocatórias",
@@ -938,6 +974,7 @@ function irPara(v) {
   if (v === "geral") return abrirGeral();
   if (v === "propostas") return abrirPropostas();
   if (v === "TRI" || v === "DMT") return selecionarModalidade(v);
+  if (v === "agenda") return abrirAgenda();
   mostrarVista(v);
   $("ecra-placeholder").replaceChildren(
     el("h2", PLACEHOLDERS[v]),
@@ -2322,6 +2359,125 @@ function formularioTreinador(t, codigo) {
   return form;
 }
 
+// ---------- Agenda: calendário (direita) e lista de eventos (esquerda) ----------
+
+// Eventos: { data: "AAAA-MM-DD", hora: "HH:MM", titulo, local }. Ainda sem origem de dados.
+let eventosAgenda = [];
+
+const MESES_AGENDA = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const DIAS_SEMANA_AGENDA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+
+let agendaMes = null; // primeiro dia do mês visível
+let agendaDia = null; // "AAAA-MM-DD" do dia selecionado, ou null
+
+const doisDigitos = (n) => String(n).padStart(2, "0");
+const chaveDia = (d) => `${d.getFullYear()}-${doisDigitos(d.getMonth() + 1)}-${doisDigitos(d.getDate())}`;
+const capitalizar = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+function abrirAgenda() {
+  mostrarVista("agenda");
+  if (!agendaMes) {
+    const hoje = new Date();
+    agendaMes = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+  }
+  renderAgenda();
+}
+
+function renderAgenda() {
+  const ecra = $("ecra-agenda");
+  ecra.replaceChildren();
+  const layout = el("div", null, "agenda-layout");
+  layout.append(listaAgenda(), calendarioAgenda());
+  ecra.append(el("h2", "Agenda"), layout);
+}
+
+function mudarMes(delta) {
+  agendaMes = new Date(agendaMes.getFullYear(), agendaMes.getMonth() + delta, 1);
+  if (agendaDia && !agendaDia.startsWith(`${agendaMes.getFullYear()}-${doisDigitos(agendaMes.getMonth() + 1)}`)) agendaDia = null;
+  renderAgenda();
+}
+
+function tituloPeriodoAgenda() {
+  if (agendaDia) {
+    const [ano, mes, dia] = agendaDia.split("-").map(Number);
+    return `${dia} de ${MESES_AGENDA[mes - 1]} de ${ano}`;
+  }
+  return `${capitalizar(MESES_AGENDA[agendaMes.getMonth()])} de ${agendaMes.getFullYear()}`;
+}
+
+function listaAgenda() {
+  const secao = el("section", null, "agenda-eventos");
+  secao.append(el("h3", "Eventos"), el("p", tituloPeriodoAgenda(), "plantel-subtitulo"));
+  if (agendaDia) {
+    const todos = el("button", "Ver o mês inteiro", "secundario");
+    todos.type = "button";
+    todos.addEventListener("click", () => {
+      agendaDia = null;
+      renderAgenda();
+    });
+    secao.append(todos);
+  }
+  const prefixo = `${agendaMes.getFullYear()}-${doisDigitos(agendaMes.getMonth() + 1)}`;
+  const eventos = eventosAgenda
+    .filter((e) => (agendaDia ? e.data === agendaDia : e.data.startsWith(prefixo)))
+    .sort((a, b) => `${a.data} ${a.hora ?? ""}`.localeCompare(`${b.data} ${b.hora ?? ""}`));
+  if (!eventos.length) {
+    secao.append(el("p", "Não há eventos para este período.", "vazio"));
+    return secao;
+  }
+  const ul = el("ul", null, "agenda-lista");
+  for (const e of eventos) {
+    const [ano, mes, dia] = e.data.split("-");
+    const li = el("li");
+    li.append(el("span", [`${dia}/${mes}/${ano}`, e.hora].filter(Boolean).join(" · "), "hora"), el("strong", e.titulo));
+    if (e.local) li.append(el("span", e.local, "local"));
+    ul.append(li);
+  }
+  secao.append(ul);
+  return secao;
+}
+
+function calendarioAgenda() {
+  const caixa = el("section", null, "agenda-calendario");
+  const ano = agendaMes.getFullYear();
+  const mes = agendaMes.getMonth();
+
+  const topo = el("div", null, "agenda-mes");
+  const anterior = el("button", "‹", "secundario");
+  anterior.type = "button";
+  anterior.setAttribute("aria-label", "Mês anterior");
+  anterior.addEventListener("click", () => mudarMes(-1));
+  const seguinte = el("button", "›", "secundario");
+  seguinte.type = "button";
+  seguinte.setAttribute("aria-label", "Mês seguinte");
+  seguinte.addEventListener("click", () => mudarMes(1));
+  topo.append(anterior, el("h3", `${capitalizar(MESES_AGENDA[mes])} ${ano}`), seguinte);
+  caixa.append(topo);
+
+  const grelha = el("div", null, "agenda-grelha");
+  for (const d of DIAS_SEMANA_AGENDA) grelha.append(el("span", d, "cab"));
+  for (let i = 0; i < (agendaMes.getDay() + 6) % 7; i += 1) grelha.append(el("span"));
+  const ocupados = new Set(eventosAgenda.map((e) => e.data));
+  const hoje = chaveDia(new Date());
+  const diasNoMes = new Date(ano, mes + 1, 0).getDate();
+  for (let dia = 1; dia <= diasNoMes; dia += 1) {
+    const chave = `${ano}-${doisDigitos(mes + 1)}-${doisDigitos(dia)}`;
+    const b = el("button", String(dia), "agenda-dia");
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(chave === agendaDia));
+    if (chave === hoje) b.classList.add("hoje");
+    if (chave === agendaDia) b.classList.add("selecionado");
+    if (ocupados.has(chave)) b.classList.add("tem-eventos");
+    b.addEventListener("click", () => {
+      agendaDia = agendaDia === chave ? null : chave;
+      renderAgenda();
+    });
+    grelha.append(b);
+  }
+  caixa.append(grelha);
+  return caixa;
+}
+
 // ---------- Geral: plantel de cada clube (treinadores e ginastas) ----------
 
 // Geral: o selecionador vê a visão de todos os clubes; cada clube vê o seu plantel.
@@ -2561,6 +2717,7 @@ function mostrarVista(v) {
   $("lista").classList.toggle("hidden", !comLista);
   $("ecra-propostas").classList.toggle("hidden", v !== "propostas");
   $("ecra-placeholder").classList.toggle("hidden", !placeholder);
+  $("ecra-agenda").classList.toggle("hidden", v !== "agenda");
   if (v !== "inscricoes") {
     painelAtual?.remove();
     painelAtual = null;
@@ -2573,6 +2730,7 @@ function mostrarVista(v) {
     limparMensagem();
   }
   if (!placeholder) $("ecra-placeholder").replaceChildren();
+  if (v !== "agenda") $("ecra-agenda").replaceChildren();
   marcarMenu(v);
 }
 
