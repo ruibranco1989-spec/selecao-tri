@@ -501,6 +501,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   padding: 10px 14px; text-align: left; vertical-align: middle; font-size: .95rem; border-bottom: 1px solid var(--line);
 }
 .tabela-ginastas th:not(:first-child), .tabela-ginastas td:not(:first-child) { white-space: nowrap; }
+.tabela-ginastas td:nth-child(2) { white-space: normal; }
+.tabela-ginastas .col-foto { width: 56px; padding-right: 0; }
+.miniatura { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; display: block; }
+.miniatura.vazia { display: grid; place-items: center; background: #e6ecf3; color: var(--brand); font-size: .8rem; font-weight: 650; }
 .tabela-ginastas th { font-size: .8rem; font-weight: 700; color: var(--muted); background: #f7f9fb; }
 .tabela-ginastas tbody tr { cursor: pointer; }
 .tabela-ginastas tbody tr:hover { background: #f5f8fc; }
@@ -953,6 +957,18 @@ function construirBarraLista() {
   return barra;
 }
 
+function miniaturaGinasta(g) {
+  if (g.fotoUrl) {
+    const img = el("img", null, "miniatura");
+    img.alt = `Foto de ${g.nome}`;
+    img.src = g.fotoUrl;
+    img.loading = "lazy";
+    return img;
+  }
+  const iniciais = g.nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
+  return el("span", iniciais, "miniatura vazia");
+}
+
 function desenharLista() {
   const lista = $("lista");
   lista.replaceChildren();
@@ -983,7 +999,7 @@ function desenharLista() {
     return;
   }
 
-  const colunas = [["Ginasta", ""], ["Nascimento", ""], ["Escalão", ""]];
+  const colunas = [["", "col-foto"], ["Ginasta", ""], ["Nascimento", ""], ["Escalão", ""]];
   if (temNiveis()) colunas.push(["Nível", ""]);
   colunas.push(["Estado", ""], ["Última alteração", "secundaria"]);
   if (!ehAdmin()) colunas.push(["", ""]);
@@ -1005,6 +1021,9 @@ function desenharLista() {
     const tr = el("tr", null, "item");
     tr.tabIndex = 0;
 
+    const celulaFoto = el("td", null, "col-foto");
+    celulaFoto.append(miniaturaGinasta(i.ginastas));
+    tr.append(celulaFoto);
     const celulaNome = el("td");
     celulaNome.append(el("strong", i.ginastas.nome), el("div", i.ginastas.genero, "sub"));
     tr.append(celulaNome);
@@ -1082,7 +1101,7 @@ async function selecionarClube(codigo) {
 
   const { data, error } = await sb
     .from("inscricoes")
-    .select("id, escalao, nivel_proposto, proposto_em, nivel_confirmado, confirmado_em, ginastas!inner(id, nome, genero, clube, confirmado_ano, data_nascimento)")
+    .select("id, escalao, nivel_proposto, proposto_em, nivel_confirmado, confirmado_em, ginastas!inner(id, nome, genero, clube, confirmado_ano, data_nascimento, foto_path)")
     .eq("modalidade", modalidadeAtiva)
     .eq("ginastas.clube", codigo);
   if (pedido !== pedidoAtual) return;
@@ -1093,6 +1112,14 @@ async function selecionarClube(codigo) {
   }
 
   const inscritos = data ?? [];
+  const caminhos = [...new Set(inscritos.map((i) => i.ginastas.foto_path).filter(Boolean))];
+  const urlsFotos = new Map();
+  if (caminhos.length) {
+    const { data: urls } = await sb.storage.from("fotos").createSignedUrls(caminhos, 3600);
+    if (pedido !== pedidoAtual) return;
+    for (const u of urls ?? []) if (u.signedUrl) urlsFotos.set(u.path, u.signedUrl);
+  }
+  for (const i of inscritos) i.ginastas.fotoUrl = urlsFotos.get(i.ginastas.foto_path) ?? null;
   const painel = await painelInscrever(codigo, inscritos);
   if (pedido !== pedidoAtual) return;
   painelAtual = painel;
