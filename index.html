@@ -393,9 +393,6 @@
     dt { margin-top: 8px; }
     .ficha-cab, .ficha-corpo { padding-left: 16px; padding-right: 16px; }
   }
-.foto-aparelho { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 12px 0; }
-.foto-aparelho img { width: 100%; max-height: 320px; object-fit: cover; border-radius: var(--raio); }
-.foto-aparelho figcaption { grid-column: 1 / -1; color: var(--muted); font-size: 0.9rem; }
 
 /* ===== Estética: limpa e editorial, fotos integradas na página ===== */
 :root {
@@ -440,31 +437,43 @@ button:hover { transform: none; box-shadow: none; }
 button:active { transform: none; box-shadow: none; }
 button.secundario { background: #fff; color: var(--brand); border-color: var(--line-forte); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#tabs .tab, #modalidades .tab { border: 1px solid var(--line-forte); border-radius: 999px; background: #fff; color: var(--ink); }
-.tab[aria-selected="true"], #tabs .tab[aria-selected="true"], #modalidades .tab[aria-selected="true"] {
+#tabs .tab { border: 1px solid var(--line-forte); border-radius: 999px; background: #fff; color: var(--ink); }
+.tab[aria-selected="true"], #tabs .tab[aria-selected="true"] {
   background: var(--brand); border-color: var(--brand); color: #fff; box-shadow: none;
 }
-.foto-aparelho {
-  grid-template-columns: 2fr 1fr;
-  align-items: stretch;
-  gap: 12px;
-  margin: 20px 0 24px;
+/* ===== Menu lateral (secções da aplicação) ===== */
+main:has(#ecra-app:not(.hidden)) { max-width: 1180px; }
+#ecra-app { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
+#conteudo { min-width: 0; }
+.menu-principal {
+  position: sticky; top: 16px; display: grid; gap: 4px; padding: 8px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--raio); box-shadow: var(--sombra);
 }
-.foto-aparelho figcaption {
-  order: -1; grid-column: 1 / -1;
-  font-family: "Bricolage Grotesque", system-ui, sans-serif;
-  font-size: 1.5rem; font-weight: 700; letter-spacing: -.01em;
-  color: var(--ink); margin: 0 0 6px;
+#menu-itens { display: grid; gap: 4px; }
+.item-menu {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  background: transparent; color: var(--ink); border: 1px solid transparent; border-radius: var(--raio-pequeno);
+  padding: 10px 12px; font: inherit; font-weight: 600; cursor: pointer;
 }
-.foto-aparelho img {
-  width: 100%; height: 300px; max-height: none; object-fit: cover;
-  border: 0; border-radius: var(--raio); box-shadow: none;
-  filter: saturate(.92) contrast(1.02);
-  transform: none; transition: none;
-}
-@media (max-width: 640px) {
-  .foto-aparelho { grid-template-columns: 1fr; }
-  .foto-aparelho img { height: 220px; }
+.item-menu:hover { background: var(--brand-soft); }
+.item-menu:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.item-menu[aria-current="page"] { background: var(--brand); color: #fff; }
+.menu-icone { width: 22px; height: 22px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.menu-icone svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+img.menu-icone { object-fit: contain; }
+.item-menu[aria-current="page"] img.menu-icone { filter: brightness(0) invert(1); }
+.menu-fundo { display: none; }
+.abrir-menu { display: none; margin-bottom: 12px; }
+@media (max-width: 720px) {
+  #ecra-app { display: block; }
+  .abrir-menu { display: inline-flex; }
+  .menu-principal {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 50; width: min(280px, 86vw);
+    border-radius: 0; overflow-y: auto; padding: 16px 12px; align-content: start;
+    transform: translateX(-105%); visibility: hidden; transition: transform .2s ease, visibility .2s;
+  }
+  .menu-principal.aberto { transform: none; visibility: visible; }
+  .menu-fundo:not(.hidden) { display: block; position: fixed; inset: 0; z-index: 40; background: rgba(16, 26, 38, .35); }
 }
 /* ===== Matriz de saltos ===== */
 .matriz-caixa {
@@ -606,13 +615,18 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   </section>
 
   <section id="ecra-app" class="hidden">
-    <div id="modalidades" class="tabs" role="tablist"></div>
-    <div id="tabs" class="tabs" role="tablist"></div>
-    <figure id="foto-aparelho" class="foto-aparelho hidden"></figure>
-    <div id="mensagem" class="card vazio hidden"></div>
-    <div id="lista" class="lista-tabela"></div>
-    <section id="ecra-propostas" class="hidden"></section>
-    <section id="ecra-plantel" class="hidden"></section>
+    <div id="menu-fundo" class="menu-fundo hidden"></div>
+    <nav id="menu" class="menu-principal" aria-label="Secções">
+      <div id="menu-itens"></div>
+    </nav>
+    <div id="conteudo">
+      <button id="abrir-menu" class="secundario abrir-menu" type="button" aria-controls="menu" aria-expanded="false">Menu</button>
+      <div id="tabs" class="tabs" role="tablist"></div>
+      <div id="mensagem" class="card vazio hidden"></div>
+      <div id="lista" class="lista-tabela"></div>
+      <section id="ecra-propostas" class="hidden"></section>
+      <section id="ecra-placeholder" class="card hidden"></section>
+    </div>
   </section>
 </main>
 
@@ -770,8 +784,8 @@ async function iniciarSessao() {
   mostrarEcra("app");
   const { data: { user } } = await sb.auth.getUser();
   if (!user?.user_metadata?.chave_pessoal) pedirNovaChave(true);
-  construirModalidades();
-  abrirGinastas();
+  construirMenu();
+  abrirGeral();
 }
 
 async function arrancar() {
@@ -867,32 +881,95 @@ $("form-chave").addEventListener("submit", async (e) => {
 
 // ---------- Modalidades e clubes ----------
 
-function construirModalidades() {
-  const nav = $("modalidades");
+// ---------- Menu lateral ----------
+
+// Ícones sem imagem própria (traço, grelha de 24 px). Trampolim e DMT usam os pictogramas aprovados.
+const ICONES_MENU = {
+  geral: '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
+  propostas: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 13l2 2 4-4"/>',
+  agenda: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  encontros: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14c2.4 0 4.2 1.6 4.8 4"/>',
+  rankings: '<path d="M4 20v-9h5v9M9.5 20V5h5v15M15 20v-7h5v7"/>',
+  convocatorias: '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
+};
+
+// Secções ainda sem conteúdo definido
+const PLACEHOLDERS = {
+  agenda: "Agenda",
+  encontros: "Encontros",
+  rankings: "Rankings",
+  convocatorias: "Convocatórias",
+};
+
+const ITENS_MENU = [
+  { vista: "geral", rotulo: "Geral", icone: "geral" },
+  { vista: "propostas", rotulo: "Proposta de ginastas", icone: "propostas" },
+  { vista: "TRI", rotulo: "Trampolim", imagem: "TRI" },
+  { vista: "DMT", rotulo: "DMT", imagem: "DMT" },
+  { vista: "agenda", rotulo: "Agenda", icone: "agenda" },
+  { vista: "encontros", rotulo: "Encontros", icone: "encontros" },
+  { vista: "rankings", rotulo: "Rankings", icone: "rankings" },
+  { vista: "convocatorias", rotulo: "Convocatórias", icone: "convocatorias" },
+];
+
+function construirMenu() {
+  const nav = $("menu-itens");
   nav.replaceChildren();
-  const bg = el("button", "Ginastas", "tab");
-  bg.dataset.codigo = "GINASTAS";
-  bg.setAttribute("role", "tab");
-  bg.addEventListener("click", () => abrirGinastas());
-  nav.append(bg);
-  for (const m of modalidades) {
-    const b = el("button", `${m.codigo} · ${m.nome}`, "tab");
-    b.dataset.codigo = m.codigo;
-    b.setAttribute("role", "tab");
-    b.addEventListener("click", () => selecionarModalidade(m.codigo));
+  for (const item of ITENS_MENU) {
+    const b = el("button", null, "item-menu");
+    b.type = "button";
+    b.dataset.vista = item.vista;
+    if (item.imagem) {
+      const img = el("img", null, "menu-icone");
+      img.src = ICONES_MODALIDADE[item.imagem];
+      img.alt = "";
+      img.setAttribute("aria-hidden", "true");
+      b.append(img);
+    } else {
+      const icone = el("span", null, "menu-icone");
+      icone.setAttribute("aria-hidden", "true");
+      icone.innerHTML = `<svg viewBox="0 0 24 24" focusable="false">${ICONES_MENU[item.icone]}</svg>`;
+      b.append(icone);
+    }
+    b.append(el("span", item.rotulo, "menu-rotulo"));
+    b.addEventListener("click", () => {
+      abrirMenu(false);
+      irPara(item.vista);
+    });
     nav.append(b);
   }
-  const bt = el("button", "Plantel", "tab");
-  bt.dataset.codigo = "PLANTEL";
-  bt.setAttribute("role", "tab");
-  bt.addEventListener("click", () => abrirPlantel());
-  nav.append(bt);
-  const bp = el("button", "Propostas", "tab");
-  bp.dataset.codigo = "PROPOSTAS";
-  bp.setAttribute("role", "tab");
-  bp.addEventListener("click", () => abrirPropostas());
-  nav.append(bp);
 }
+
+function irPara(v) {
+  if (v === "geral") return abrirGeral();
+  if (v === "propostas") return abrirPropostas();
+  if (v === "TRI" || v === "DMT") return selecionarModalidade(v);
+  mostrarVista(v);
+  $("ecra-placeholder").replaceChildren(
+    el("h2", PLACEHOLDERS[v]),
+    el("p", "Esta secção está em preparação. O conteúdo será definido em breve.", "vazio"),
+  );
+}
+
+function marcarMenu(v) {
+  for (const b of $("menu-itens").children) {
+    const ativo = b.dataset.vista === v || (v === "inscricoes" && b.dataset.vista === modalidadeAtiva);
+    if (ativo) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+}
+
+// Em telemóvel o menu é uma gaveta; em computador fica sempre visível.
+function abrirMenu(aberto) {
+  $("menu").classList.toggle("aberto", aberto);
+  $("menu-fundo").classList.toggle("hidden", !aberto);
+  $("abrir-menu").setAttribute("aria-expanded", String(aberto));
+}
+$("abrir-menu").addEventListener("click", () => abrirMenu(!$("menu").classList.contains("aberto")));
+$("menu-fundo").addEventListener("click", () => abrirMenu(false));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") abrirMenu(false);
+});
 
 function clubesVisiveis() {
   return ehAdmin() ? clubes : clubes.filter((c) => c.codigo === perfil.clube);
@@ -918,35 +995,14 @@ function construirTabsClubes() {
   }
 }
 
-const FOTOS_APARELHO = {
-  TRI: { fotos: ["imagens/tri-1.jpg", "imagens/tri-2.jpg"], legenda: "Trampolim" },
-  DMT: { fotos: ["imagens/dmt-1.jpg", "imagens/dmt-2.jpg"], legenda: "Duplo mini-trampolim" },
+// Ícone de cada modalidade (aparece antes do nome no menu lateral)
+const ICONES_MODALIDADE = {
+  TRI: "imagens/icone-trampolim.png",
+  DMT: "imagens/icone-dmt.png",
 };
-
-function mostrarFotoAparelho(codigo) {
-  const caixa = $("foto-aparelho");
-  const info = FOTOS_APARELHO[codigo];
-  caixa.replaceChildren();
-  if (!info) {
-    caixa.classList.add("hidden");
-    return;
-  }
-  for (const src of info.fotos) {
-    const img = document.createElement("img");
-    img.src = src;
-    img.alt = `Aparelho: ${info.legenda}`;
-    img.loading = "lazy";
-    caixa.append(img);
-  }
-  const legenda = document.createElement("figcaption");
-  legenda.textContent = info.legenda;
-  caixa.append(legenda);
-  caixa.classList.remove("hidden");
-}
 
 function selecionarModalidade(codigo) {
   modalidadeAtiva = codigo;
-  mostrarFotoAparelho(codigo);
   mostrarVista("inscricoes");
   construirTabsClubes();
   const visiveis = clubesVisiveis();
@@ -1158,8 +1214,7 @@ function exportarLista() {
 }
 
 async function selecionarClube(codigo) {
-  if (vista === "ginastas") return renderGinastas(codigo);
-  if (vista === "plantel") return renderPlantel(codigo);
+  if (vista === "geral") return renderGeral(codigo);
   clubeAtivo = codigo;
   marcar($("tabs"), codigo);
   const pedido = ++pedidoAtual;
@@ -1689,7 +1744,7 @@ async function recarregarFicha(aviso) {
   if (fichaAtual) await abrirFicha(fichaAtual, aviso);
 }
 
-const SELECT_TODOS = "id, modalidade, escalao, nivel_proposto, proposto_em, nivel_confirmado, confirmado_em, ginastas!inner(id, nome, genero, clube, confirmado_ano, data_nascimento, foto_path)";
+const SELECT_TODOS = "id, modalidade, escalao, nivel_proposto, proposto_em, nivel_confirmado, confirmado_em, ginastas!inner(id, nome, genero, clube, confirmado_ano, data_nascimento, foto_path, treinador_id)";
 
 async function carregarMarcasFicha(ginastaId) {
   if (temNiveis()) {
@@ -2069,41 +2124,6 @@ const SELECT_TREINADOR = "id, nome_completo, email, telefone, grau, numero_filia
 const ORDEM_MODALIDADE = { TRI: 0, DMT: 1 };
 const podeEditarClube = (codigo) => ehAdmin() || perfil?.clube === codigo;
 
-function abrirPlantel() {
-  mostrarVista("plantel");
-  const visiveis = clubesVisiveis();
-  if (!visiveis.length) {
-    mensagem("Não há clubes para mostrar.");
-    return;
-  }
-  const lateral = el("nav", null, "plantel-lateral");
-  lateral.setAttribute("role", "tablist");
-  lateral.setAttribute("aria-label", "Clubes");
-  lateral.setAttribute("aria-orientation", "vertical");
-  for (const c of visiveis) {
-    const b = el("button", null, "plantel-clube");
-    b.type = "button";
-    b.dataset.codigo = c.codigo;
-    b.setAttribute("role", "tab");
-    if (LOGOS[c.codigo]) {
-      const logo = el("img");
-      logo.src = LOGOS[c.codigo];
-      logo.alt = "";
-      logo.className = "plantel-clube-logo";
-      b.append(logo);
-    }
-    b.append(c.nome);
-    b.addEventListener("click", () => selecionarClube(c.codigo));
-    lateral.append(b);
-  }
-  const pagina = el("div", null, "plantel-pagina");
-  const layout = el("div", null, "plantel-layout");
-  layout.append(lateral, pagina);
-  $("ecra-plantel").replaceChildren(layout);
-  const inicial = visiveis.some((c) => c.codigo === clubeAtivo) ? clubeAtivo : visiveis[0].codigo;
-  selecionarClube(inicial);
-}
-
 const treinadorPessoal = (g, treinadores) => {
   const escolhido = treinadores.find((t) => t.id === g.treinador_id);
   if (escolhido) return escolhido.nome_completo;
@@ -2139,119 +2159,6 @@ function cartaoTreinador(t, codigo) {
     cartao.append(editar);
   }
   return cartao;
-}
-
-async function renderPlantel(codigo) {
-  clubeAtivo = codigo;
-  const caixa = $("ecra-plantel");
-  const lateral = caixa.querySelector(".plantel-lateral");
-  const pagina = caixa.querySelector(".plantel-pagina");
-  if (!lateral || !pagina) return;
-  marcar(lateral, codigo);
-  const pedido = ++pedidoAtual;
-  pagina.replaceChildren();
-  limparMensagem();
-
-  const colunas = "id, escalao, ginastas!inner(id, nome, genero, clube, data_nascimento, foto_path, treinador_id)";
-  const [resT, resTRI, resDMT] = await Promise.all([
-    sb.from("treinadores").select(SELECT_TREINADOR).eq("clube", codigo).order("nome_completo"),
-    sb.from("inscricoes").select(colunas).eq("modalidade", "TRI").eq("ginastas.clube", codigo),
-    sb.from("inscricoes").select(colunas).eq("modalidade", "DMT").eq("ginastas.clube", codigo),
-  ]);
-  if (pedido !== pedidoAtual) return;
-  if (resT.error || resTRI.error || resDMT.error) {
-    mensagem("Não foi possível carregar o plantel.");
-    return;
-  }
-  const treinadores = resT.data ?? [];
-  const linhas = [
-    ...(resTRI.data ?? []).map((i) => ({ i, modalidade: "TRI" })),
-    ...(resDMT.data ?? []).map((i) => ({ i, modalidade: "DMT" })),
-  ].sort((a, b) => ORDEM_MODALIDADE[a.modalidade] - ORDEM_MODALIDADE[b.modalidade] || a.i.ginastas.nome.localeCompare(b.i.ginastas.nome, "pt"));
-
-  const caminhos = [...new Set(linhas.map((l) => l.i.ginastas.foto_path).filter(Boolean))];
-  const urls = new Map();
-  if (caminhos.length) {
-    const { data: lista } = await sb.storage.from("fotos").createSignedUrls(caminhos, 3600);
-    if (pedido !== pedidoAtual) return;
-    for (const u of lista ?? []) if (u.signedUrl) urls.set(u.path, u.signedUrl);
-  }
-  for (const l of linhas) l.i.ginastas.fotoUrl = urls.get(l.i.ginastas.foto_path) ?? null;
-
-  // Cabeçalho: símbolo do clube grande + nome
-  const cabecalho = el("div", null, "plantel-cabecalho");
-  if (LOGOS[codigo]) {
-    const logo = el("img", null, "plantel-logo");
-    logo.src = LOGOS[codigo];
-    logo.alt = `Símbolo do ${nomeClube(codigo)}`;
-    cabecalho.append(logo);
-  }
-  const titulo = el("div");
-  titulo.append(el("h2", nomeClube(codigo)), el("p", "Plantel da Seleção Territorial · Trampolim e DMT", "plantel-subtitulo"));
-  cabecalho.append(titulo);
-  pagina.append(cabecalho);
-
-  // Treinadores
-  const secTreinadores = el("section", null, "plantel-secao");
-  secTreinadores.append(el("h3", `Treinadores (${treinadores.length})`));
-  if (!treinadores.length) secTreinadores.append(el("p", "Ainda não há treinadores registados neste clube.", "vazio"));
-  const grelha = el("div", null, "plantel-treinadores");
-  for (const t of treinadores) grelha.append(cartaoTreinador(t, codigo));
-  secTreinadores.append(grelha);
-  if (podeEditarClube(codigo)) {
-    const novo = el("button", "Adicionar treinador", "secundario");
-    novo.type = "button";
-    novo.addEventListener("click", () => abrirFichaTreinador(null, codigo));
-    secTreinadores.append(novo);
-  }
-  pagina.append(secTreinadores);
-
-  // Ginastas
-  const secGinastas = el("section", null, "plantel-secao");
-  secGinastas.append(el("h3", `Ginastas na Seleção Territorial (${linhas.length})`));
-  pagina.append(secGinastas);
-  if (!linhas.length) {
-    secGinastas.append(el("p", "Não há ginastas inscritos em Trampolim ou DMT neste clube.", "vazio"));
-    return;
-  }
-  const tabela = el("table", null, "tabela-ginastas");
-  const cabeca = el("tr");
-  for (const [nome, classe] of [["", "col-foto"], ["Ginasta", ""], ["Modalidade", "secundaria"], ["Escalão", "secundaria"], ["Treinador pessoal", "secundaria"]]) {
-    cabeca.append(el("th", nome, classe));
-  }
-  tabela.append(el("thead"), el("tbody"));
-  tabela.querySelector("thead").append(cabeca);
-  for (const l of linhas) {
-    const g = l.i.ginastas;
-    const tr = el("tr", null, "item");
-    tr.tabIndex = 0;
-    const celulaFoto = el("td", null, "col-foto");
-    celulaFoto.append(miniaturaGinasta(g));
-    const celulaNome = el("td");
-    celulaNome.append(el("strong", g.nome));
-    const detalhe = el("div", null, "plantel-detalhe");
-    detalhe.append(el("span", `${l.modalidade} · ${l.i.escalao}`), el("span", `Treinador: ${treinadorPessoal(g, treinadores)}`));
-    celulaNome.append(detalhe);
-    tr.append(
-      celulaFoto,
-      celulaNome,
-      el("td", l.modalidade, "secundaria"),
-      el("td", l.i.escalao, "secundaria"),
-      el("td", treinadorPessoal(g, treinadores), "secundaria"),
-    );
-    const abrir = async () => {
-      modalidadeAtiva = l.modalidade;
-      await abrirFicha(l.i);
-    };
-    tr.addEventListener("click", abrir);
-    tr.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") abrir();
-    });
-    tabela.querySelector("tbody").append(tr);
-  }
-  const caixaTabela = el("div", null, "tabela-caixa");
-  caixaTabela.append(tabela);
-  secGinastas.append(caixaTabela);
 }
 
 function blocoTreinadorPessoal(g, insc, requisitos) {
@@ -2416,11 +2323,10 @@ function formularioTreinador(t, codigo) {
   return form;
 }
 
-// ---------- Ginastas do clube (todas as modalidades) ----------
+// ---------- Geral: plantel de cada clube (treinadores e ginastas) ----------
 
-function abrirGinastas() {
-  mostrarVista("ginastas");
-  construirTabsClubes();
+function abrirGeral() {
+  mostrarVista("geral");
   const visiveis = clubesVisiveis();
   if (!visiveis.length) {
     mensagem("Não há clubes para mostrar.");
@@ -2430,48 +2336,70 @@ function abrirGinastas() {
   selecionarClube(inicial);
 }
 
-async function renderGinastas(codigo) {
-  clubeAtivo = codigo;
-  marcar($("tabs"), codigo);
-  const pedido = ++pedidoAtual;
-  const lista = $("lista");
-  lista.replaceChildren();
-  painelAtual?.remove();
-  painelAtual = null;
-  barraAtual?.remove();
-  barraAtual = null;
-  limparMensagem();
-
-  const { data, error } = await sb.from("inscricoes").select(SELECT_TODOS).eq("ginastas.clube", codigo);
-  if (pedido !== pedidoAtual) return;
-  if (error) {
-    mensagem("Não foi possível carregar os ginastas.");
-    return;
+// Lista lateral de clubes: só o selecionador a vê; um clube tem apenas o seu.
+function listaClubesGeral(codigo) {
+  const lateral = el("nav", null, "plantel-lateral");
+  lateral.setAttribute("role", "tablist");
+  lateral.setAttribute("aria-label", "Clubes");
+  lateral.setAttribute("aria-orientation", "vertical");
+  for (const c of clubesVisiveis()) {
+    const b = el("button", null, "plantel-clube");
+    b.type = "button";
+    b.dataset.codigo = c.codigo;
+    b.setAttribute("role", "tab");
+    if (LOGOS[c.codigo]) {
+      const logo = el("img");
+      logo.src = LOGOS[c.codigo];
+      logo.alt = "";
+      logo.className = "plantel-clube-logo";
+      b.append(logo);
+    }
+    b.append(c.nome);
+    b.addEventListener("click", () => selecionarClube(c.codigo));
+    lateral.append(b);
   }
+  marcar(lateral, codigo);
+  return lateral;
+}
 
-  const porGinasta = new Map();
-  for (const i of data ?? []) {
-    if (!porGinasta.has(i.ginastas.id)) porGinasta.set(i.ginastas.id, { ginasta: i.ginastas, inscricoes: [] });
-    porGinasta.get(i.ginastas.id).inscricoes.push(i);
+function cabecalhoClube(codigo) {
+  const cabecalho = el("div", null, "plantel-cabecalho");
+  if (LOGOS[codigo]) {
+    const logo = el("img", null, "plantel-logo");
+    logo.src = LOGOS[codigo];
+    logo.alt = `Símbolo do ${nomeClube(codigo)}`;
+    cabecalho.append(logo);
   }
-  const grupos = [...porGinasta.values()]
-    .map((g) => ({ ...g, inscricoes: g.inscricoes.sort((a, b) => (ORDEM_MODALIDADE[a.modalidade] ?? 9) - (ORDEM_MODALIDADE[b.modalidade] ?? 9)) }))
-    .sort((a, b) => a.ginasta.nome.localeCompare(b.ginasta.nome, "pt"));
+  const titulo = el("div");
+  titulo.append(el("h2", nomeClube(codigo)), el("p", "Plantel da Seleção Territorial · Trampolim e DMT", "plantel-subtitulo"));
+  cabecalho.append(titulo);
+  return cabecalho;
+}
+
+function secaoTreinadores(codigo, treinadores) {
+  const secao = el("section", null, "plantel-secao");
+  secao.append(el("h3", `Treinadores (${treinadores.length})`));
+  if (!treinadores.length) secao.append(el("p", "Ainda não há treinadores registados neste clube.", "vazio"));
+  const grelha = el("div", null, "plantel-treinadores");
+  for (const t of treinadores) grelha.append(cartaoTreinador(t, codigo));
+  secao.append(grelha);
+  if (podeEditarClube(codigo)) {
+    const novo = el("button", "Adicionar treinador", "secundario");
+    novo.type = "button";
+    novo.addEventListener("click", () => abrirFichaTreinador(null, codigo));
+    secao.append(novo);
+  }
+  return secao;
+}
+
+function secaoGinastas(grupos, treinadores) {
+  const secao = el("section", null, "plantel-secao");
+  secao.append(el("h3", `Ginastas na Seleção Territorial (${grupos.length})`));
   if (!grupos.length) {
-    mensagem("Ainda não há ginastas deste clube na seleção.");
-    return;
+    secao.append(el("p", "Ainda não há ginastas deste clube na seleção.", "vazio"));
+    return secao;
   }
-
-  const caminhos = [...new Set(grupos.map((g) => g.ginasta.foto_path).filter(Boolean))];
-  const urlsFotos = new Map();
-  if (caminhos.length) {
-    const { data: urls } = await sb.storage.from("fotos").createSignedUrls(caminhos, 3600);
-    if (pedido !== pedidoAtual) return;
-    for (const u of urls ?? []) if (u.signedUrl) urlsFotos.set(u.path, u.signedUrl);
-  }
-  for (const g of grupos) g.ginasta.fotoUrl = urlsFotos.get(g.ginasta.foto_path) ?? null;
-
-  const colunas = [["", "col-foto"], ["Ginasta", ""], ["Nascimento", "secundaria"], ["Trampolim", ""], ["DMT", ""]];
+  const colunas = [["", "col-foto"], ["Ginasta", ""], ["Nascimento", "secundaria"], ["Trampolim", ""], ["DMT", ""], ["Treinador pessoal", "secundaria"]];
   const tabelaEl = el("table", null, "tabela-ginastas");
   const cabeca = el("tr");
   for (const [nome, classe] of colunas) {
@@ -2490,6 +2418,9 @@ async function renderGinastas(codigo) {
     const celulaNome = el("td");
     celulaNome.append(el("strong", g.ginasta.nome), el("div", g.ginasta.genero, "sub"));
     if (g.ginasta.confirmado_ano < anoAtual()) celulaNome.append(el("div", "Por reconfirmar", "sub"));
+    const detalhe = el("div", null, "plantel-detalhe");
+    detalhe.append(el("span", `Treinador: ${treinadorPessoal(g.ginasta, treinadores)}`));
+    celulaNome.append(detalhe);
     tr.append(celulaFoto, celulaNome, el("td", dataOuTraco(g.ginasta.data_nascimento), "secundaria"));
     for (const modalidade of ["TRI", "DMT"]) {
       const x = g.inscricoes.find((i) => i.modalidade === modalidade);
@@ -2502,7 +2433,11 @@ async function renderGinastas(codigo) {
       }
       tr.append(td);
     }
-    const abrir = () => abrirFicha(g.inscricoes[0]);
+    tr.append(el("td", treinadorPessoal(g.ginasta, treinadores), "secundaria"));
+    const abrir = () => {
+      modalidadeAtiva = g.inscricoes[0].modalidade;
+      abrirFicha(g.inscricoes[0]);
+    };
     tr.addEventListener("click", abrir);
     tr.addEventListener("keydown", (e) => {
       if (e.key === "Enter") abrir();
@@ -2511,33 +2446,83 @@ async function renderGinastas(codigo) {
   }
   const caixa = el("div", null, "tabela-caixa");
   caixa.append(tabelaEl);
-  lista.append(caixa);
+  secao.append(caixa);
+  return secao;
 }
 
-// Ginastas (landing) e modalidades usam a lista; plantel e propostas têm ecrã próprio.
+async function renderGeral(codigo) {
+  clubeAtivo = codigo;
+  const pedido = ++pedidoAtual;
+  const lista = $("lista");
+  lista.replaceChildren();
+  painelAtual?.remove();
+  painelAtual = null;
+  barraAtual?.remove();
+  barraAtual = null;
+  limparMensagem();
+
+  const [resTreinadores, resInscricoes] = await Promise.all([
+    sb.from("treinadores").select(SELECT_TREINADOR).eq("clube", codigo).order("nome_completo"),
+    sb.from("inscricoes").select(SELECT_TODOS).eq("ginastas.clube", codigo),
+  ]);
+  if (pedido !== pedidoAtual) return;
+  if (resTreinadores.error || resInscricoes.error) {
+    mensagem("Não foi possível carregar o plantel.");
+    return;
+  }
+  const treinadores = resTreinadores.data ?? [];
+
+  const porGinasta = new Map();
+  for (const i of resInscricoes.data ?? []) {
+    if (!porGinasta.has(i.ginastas.id)) porGinasta.set(i.ginastas.id, { ginasta: i.ginastas, inscricoes: [] });
+    porGinasta.get(i.ginastas.id).inscricoes.push(i);
+  }
+  const grupos = [...porGinasta.values()]
+    .map((g) => ({ ...g, inscricoes: g.inscricoes.sort((a, b) => (ORDEM_MODALIDADE[a.modalidade] ?? 9) - (ORDEM_MODALIDADE[b.modalidade] ?? 9)) }))
+    .sort((a, b) => a.ginasta.nome.localeCompare(b.ginasta.nome, "pt"));
+
+  const caminhos = [...new Set(grupos.map((g) => g.ginasta.foto_path).filter(Boolean))];
+  const urlsFotos = new Map();
+  if (caminhos.length) {
+    const { data: urls } = await sb.storage.from("fotos").createSignedUrls(caminhos, 3600);
+    if (pedido !== pedidoAtual) return;
+    for (const u of urls ?? []) if (u.signedUrl) urlsFotos.set(u.path, u.signedUrl);
+  }
+  for (const g of grupos) g.ginasta.fotoUrl = urlsFotos.get(g.ginasta.foto_path) ?? null;
+
+  const pagina = el("div", null, "plantel-pagina");
+  pagina.append(cabecalhoClube(codigo), secaoTreinadores(codigo, treinadores), secaoGinastas(grupos, treinadores));
+  if (ehAdmin()) {
+    const layout = el("div", null, "plantel-layout");
+    layout.append(listaClubesGeral(codigo), pagina);
+    lista.append(layout);
+  } else {
+    lista.append(pagina);
+  }
+}
+
+// Geral e modalidades mostram a lista; propostas e as secções em preparação têm ecrã próprio.
 function mostrarVista(v) {
   vista = v;
-  const inscricoes = v === "inscricoes";
-  const ginastas = v === "ginastas";
-  const plantel = v === "plantel";
-  $("tabs").classList.toggle("hidden", v === "propostas" || plantel);
-  $("lista").classList.toggle("hidden", !(inscricoes || ginastas));
-  $("ecra-plantel").classList.toggle("hidden", !plantel);
+  const comLista = v === "inscricoes" || v === "geral";
+  const placeholder = v in PLACEHOLDERS;
+  $("tabs").classList.toggle("hidden", v !== "inscricoes");
+  $("lista").classList.toggle("hidden", !comLista);
   $("ecra-propostas").classList.toggle("hidden", v !== "propostas");
-  if (!inscricoes) {
+  $("ecra-placeholder").classList.toggle("hidden", !placeholder);
+  if (v !== "inscricoes") {
     painelAtual?.remove();
     painelAtual = null;
     barraAtual?.remove();
     barraAtual = null;
   }
-  if (!inscricoes && !ginastas) {
+  if (!comLista) {
     pedidoAtual++; // descarta respostas de listas que ainda estavam a chegar
     $("lista").replaceChildren();
     limparMensagem();
   }
-  if (!plantel) $("ecra-plantel").replaceChildren();
-  if (!inscricoes) $("foto-aparelho").classList.add("hidden");
-  marcar($("modalidades"), inscricoes ? modalidadeAtiva : ginastas ? "GINASTAS" : plantel ? "PLANTEL" : "PROPOSTAS");
+  if (!placeholder) $("ecra-placeholder").replaceChildren();
+  marcarMenu(v);
 }
 
 async function abrirPropostas() {
@@ -2779,7 +2764,7 @@ async function pedirRetirada(i, btn) {
 
 $("fechar").addEventListener("click", () => $("ficha").close());
 $("ficha").addEventListener("close", () => {
-  if (clubeAtivo && (vista === "inscricoes" || vista === "ginastas")) selecionarClube(clubeAtivo);
+  if (clubeAtivo && (vista === "inscricoes" || vista === "geral")) selecionarClube(clubeAtivo);
 });
 
 arrancar();
