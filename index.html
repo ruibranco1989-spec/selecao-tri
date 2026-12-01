@@ -445,6 +445,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tab[aria-selected="true"], #tabs .tab[aria-selected="true"] {
   background: var(--brand); border-color: var(--brand); color: #fff; box-shadow: none;
 }
+/* ===== Morada e mapa dos clubes ===== */
+.morada-clube { display: grid; gap: 6px; justify-items: start; margin-top: 4px; }
+.morada-clube .sub { margin: 0; }
+.morada-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
+.morada-form input { flex: 1 1 280px; min-width: 0; }
+.morada-form .msg { flex-basis: 100%; margin: 0; }
+.mapa-clubes-caixa { margin: 0 0 22px; }
+.mapa-clubes { height: 340px; border: 1px solid var(--line); border-radius: var(--raio); overflow: hidden; margin: 10px 0 8px; }
+.mapa-clubes-sem { font-size: .88rem; color: var(--muted); margin: 0; }
+
 /* ===== Agenda ===== */
 .agenda-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
 .agenda-eventos h3, .agenda-calendario h3 { margin: 0; }
@@ -619,6 +629,8 @@ img.menu-icone { object-fit: contain; }
   .tabela-ginastas td:first-child { width: 1%; }
 }
 </style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
 
@@ -824,7 +836,7 @@ async function iniciarSessao() {
   }
   perfil = p;
 
-  const { data: cl } = await sb.from("clubes").select("codigo, nome").order("nome");
+  const { data: cl } = await sb.from("clubes").select("codigo, nome, morada, latitude, longitude").order("nome");
   clubes = cl ?? [];
   const { data: md } = await sb.from("modalidades").select("codigo, nome").order("codigo");
   modalidades = md ?? [];
@@ -2696,7 +2708,117 @@ async function renderVisaoClubes() {
   }
   const caixa = el("div", null, "tabela-caixa");
   caixa.append(tabelaEl);
-  lista.append(titulo, caixa);
+  const comGinastas = clubes.filter((c) => { const n = contagem.get(c.codigo); return n.tri + n.dmt > 0; });
+  lista.append(titulo, mapaClubes(comGinastas), caixa);
+}
+
+// Morada do clube: o selecionador escreve-a e o sistema localiza-a no mapa (OpenStreetMap).
+function moradaClube(codigo, aviso = null) {
+  const c = clubes.find((x) => x.codigo === codigo);
+  const bloco = el("div", null, "morada-clube");
+  bloco.append(el("p", c?.morada ? `Morada: ${c.morada}` : "Morada por preencher.", "plantel-subtitulo"));
+  if (aviso) bloco.append(el("p", aviso, "sub"));
+  if (ehAdmin()) {
+    const editar = el("button", c?.morada ? "Editar morada" : "Adicionar morada", "secundario");
+    editar.type = "button";
+    editar.addEventListener("click", () => bloco.replaceChildren(formularioMorada(codigo, bloco)));
+    bloco.append(editar);
+  }
+  return bloco;
+}
+
+function formularioMorada(codigo, bloco) {
+  const c = clubes.find((x) => x.codigo === codigo);
+  const form = el("form", null, "morada-form");
+  const campo = el("input");
+  campo.type = "text";
+  campo.maxLength = 200;
+  campo.value = c?.morada ?? "";
+  campo.placeholder = "Rua, código postal e localidade";
+  campo.setAttribute("aria-label", "Morada do clube");
+  const guardar = el("button", "Guardar morada");
+  guardar.type = "submit";
+  const cancelar = el("button", "Cancelar", "secundario");
+  cancelar.type = "button";
+  cancelar.addEventListener("click", () => bloco.replaceWith(moradaClube(codigo)));
+  const msg = el("p", null, "msg");
+  msg.setAttribute("role", "alert");
+  form.append(campo, guardar, cancelar, msg);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const morada = campo.value.trim();
+    if (!morada) {
+      msg.textContent = "Escreve a morada.";
+      msg.className = "msg erro";
+      return;
+    }
+    guardar.disabled = true;
+    msg.textContent = "A localizar a morada…";
+    msg.className = "msg";
+    const local = await localizarMorada(morada);
+    const dados = { morada, latitude: local?.lat ?? null, longitude: local?.lon ?? null };
+    const { error } = await sb.from("clubes").update(dados).eq("codigo", codigo);
+    guardar.disabled = false;
+    if (error) {
+      msg.textContent = "Não foi possível guardar a morada.";
+      msg.className = "msg erro";
+      return;
+    }
+    if (c) Object.assign(c, dados);
+    bloco.replaceWith(moradaClube(codigo, local
+      ? `No mapa: ${local.nome}`
+      : "Não foi possível localizar esta morada no mapa. Confirma a rua, o código postal e a localidade."));
+  });
+  return form;
+}
+
+async function localizarMorada(texto) {
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=pt&accept-language=pt&q=${encodeURIComponent(texto)}`;
+    const resposta = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!resposta.ok) return null;
+    const [primeiro] = await resposta.json();
+    if (!primeiro) return null;
+    return { lat: Number(primeiro.lat), lon: Number(primeiro.lon), nome: primeiro.display_name };
+  } catch {
+    return null;
+  }
+}
+
+// Mapa do distrito de Leiria com os clubes que têm ginastas na Seleção Territorial.
+const DISTRITO_LEIRIA = { centro: [39.75, -8.8], zoom: 9 };
+let mapaAtual = null;
+
+function mapaClubes(comGinastas) {
+  const caixa = el("section", null, "mapa-clubes-caixa");
+  caixa.append(el("h3", "Clubes com ginastas na Seleção Territorial"));
+  const mapaEl = el("div", null, "mapa-clubes");
+  mapaEl.setAttribute("role", "region");
+  mapaEl.setAttribute("aria-label", "Mapa do distrito de Leiria com os clubes da Seleção Territorial");
+  caixa.append(mapaEl);
+  const comPosicao = comGinastas.filter((c) => c.latitude != null && c.longitude != null);
+  const semPosicao = comGinastas.filter((c) => c.latitude == null || c.longitude == null);
+  if (!window.L) {
+    caixa.append(el("p", "Não foi possível carregar o mapa.", "mapa-clubes-sem"));
+  } else {
+    // Cada renderização cria um mapa novo: remove o anterior para não acumular listeners.
+    mapaAtual?.remove();
+    const mapa = L.map(mapaEl).setView(DISTRITO_LEIRIA.centro, DISTRITO_LEIRIA.zoom);
+    mapaAtual = mapa;
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; OpenStreetMap" }).addTo(mapa);
+    const marcadores = comPosicao.map((c) => {
+      const marcador = L.marker([c.latitude, c.longitude]).addTo(mapa);
+      const conteudo = el("div");
+      conteudo.append(el("strong", c.nome), el("div", c.morada ?? "", "sub"));
+      marcador.bindPopup(conteudo);
+      return marcador;
+    });
+    if (marcadores.length) mapa.fitBounds(L.featureGroup(marcadores).getBounds().pad(0.3), { maxZoom: 12 });
+  }
+  if (semPosicao.length) {
+    caixa.append(el("p", `Sem localização no mapa: ${semPosicao.map((c) => c.nome).join(", ")}. Falta a morada de cada um.`, "mapa-clubes-sem"));
+  }
+  return caixa;
 }
 
 function cabecalhoClube(codigo) {
@@ -2708,7 +2830,7 @@ function cabecalhoClube(codigo) {
     cabecalho.append(logo);
   }
   const titulo = el("div");
-  titulo.append(el("h2", nomeClube(codigo)), el("p", "Plantel da Seleção Territorial · Trampolim e DMT", "plantel-subtitulo"));
+  titulo.append(el("h2", nomeClube(codigo)), el("p", "Plantel da Seleção Territorial · Trampolim e DMT", "plantel-subtitulo"), moradaClube(codigo));
   cabecalho.append(titulo);
   return cabecalho;
 }
