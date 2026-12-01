@@ -534,6 +534,14 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 .secao-matriz { margin-bottom: 12px; }
 .marca-folha { text-align: center; font-weight: 700; font-size: 1.05rem; }
+.marca-folha select { font-weight: 700; text-align: center; min-width: 6.5rem; }
+.selecao-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin: 6px 0 4px; }
+.selecao-item { color: var(--ink); display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--line-forte); border-radius: var(--raio); background: var(--surface); cursor: pointer; }
+.selecao-item.ativo { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); background: var(--brand-soft); }
+.estado-selecao { color: var(--muted); font-size: .9rem; }
+.ficha-corpo details.ref-1d { margin: 8px 0 12px; }
+.ficha-corpo details.ref-1d summary { cursor: pointer; color: var(--brand); font-weight: 600; }
+.ficha-corpo h4 { margin-top: 12px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
@@ -566,6 +574,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 640px) {
   .tabela-ginastas .secundaria { display: none; }
   .tabela-ginastas th, .tabela-ginastas td { padding: 8px 10px; font-size: .9rem; }
+  .tabela-ginastas .estado { white-space: normal; max-width: 100%; }
+  .tabela-ginastas td:first-child { width: 1%; }
 }
 </style>
 </head>
@@ -602,7 +612,6 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     <div id="mensagem" class="card vazio hidden"></div>
     <div id="lista" class="lista-tabela"></div>
     <section id="ecra-propostas" class="hidden"></section>
-    <section id="ecra-matriz" class="hidden"></section>
     <section id="ecra-plantel" class="hidden"></section>
   </section>
 </main>
@@ -655,6 +664,7 @@ let clubeAtivo = null;
 let pedidoAtual = 0;
 let painelAtual = null;
 let vista = "inscricoes";
+let fichaAtual = null;
 let escaloesTodos = [];
 
 const NIVEIS = ["Nível 1", "Nível 2"];
@@ -761,7 +771,7 @@ async function iniciarSessao() {
   const { data: { user } } = await sb.auth.getUser();
   if (!user?.user_metadata?.chave_pessoal) pedirNovaChave(true);
   construirModalidades();
-  selecionarModalidade(modalidadeAtiva);
+  abrirGinastas();
 }
 
 async function arrancar() {
@@ -860,6 +870,11 @@ $("form-chave").addEventListener("submit", async (e) => {
 function construirModalidades() {
   const nav = $("modalidades");
   nav.replaceChildren();
+  const bg = el("button", "Ginastas", "tab");
+  bg.dataset.codigo = "GINASTAS";
+  bg.setAttribute("role", "tab");
+  bg.addEventListener("click", () => abrirGinastas());
+  nav.append(bg);
   for (const m of modalidades) {
     const b = el("button", `${m.codigo} · ${m.nome}`, "tab");
     b.dataset.codigo = m.codigo;
@@ -867,11 +882,6 @@ function construirModalidades() {
     b.addEventListener("click", () => selecionarModalidade(m.codigo));
     nav.append(b);
   }
-  const bm = el("button", "Matriz de saltos", "tab");
-  bm.dataset.codigo = "MATRIZ";
-  bm.setAttribute("role", "tab");
-  bm.addEventListener("click", () => abrirMatriz());
-  nav.append(bm);
   const bt = el("button", "Plantel", "tab");
   bt.dataset.codigo = "PLANTEL";
   bt.setAttribute("role", "tab");
@@ -945,10 +955,16 @@ function selecionarModalidade(codigo) {
 }
 
 const estadoNivel = (i) => {
-  if (i.nivel_confirmado) return { texto: `Confirmado: ${i.nivel_confirmado}`, classe: "confirmado" };
-  if (i.nivel_proposto) return { texto: `Proposto: ${i.nivel_proposto} (por confirmar)`, classe: "pendente" };
-  return { texto: "Sem nível proposto", classe: "pendente" };
+  if (i.nivel_confirmado) return { texto: `Aceite · ${i.nivel_confirmado}`, classe: "confirmado" };
+  if (i.nivel_proposto) return { texto: `Proposto · ${i.nivel_proposto}`, classe: "pendente" };
+  return { texto: "Sem proposta", classe: "pendente" };
 };
+// No TRI não há nível: a inscrição fica Proposta até o selecionador a aceitar (confirmado_em).
+const estadoTri = (x) => (x.confirmado_em
+  ? { texto: "Aceite", classe: "confirmado" }
+  : { texto: "Proposto", classe: "pendente" });
+// Estado do ginasta numa modalidade: no DMT é o nível; no TRI é a aceitação da inscrição.
+const estadoSelecao = (x) => (x.modalidade === "DMT" ? estadoNivel(x) : estadoTri(x));
 
 // ---------- Lista de ginastas em tabela ----------
 
@@ -958,16 +974,15 @@ let filtroClube = "todos";
 let pesquisaClube = "";
 
 const ROTULOS_ESTADO = {
-  confirmado: "Confirmado",
-  pendente: "Por confirmar",
-  sem: "Sem nível",
+  confirmado: "Aceite",
+  pendente: "Proposto",
+  sem: "Sem proposta",
   reconfirmar: "Por reconfirmar",
-  inscrito: "Inscrito",
 };
 
 function categoriaInscricao(i) {
   if (i.ginastas.confirmado_ano < anoAtual()) return "reconfirmar";
-  if (!temNiveis()) return "inscrito";
+  if (!temNiveis()) return i.confirmado_em ? "confirmado" : "pendente";
   if (i.nivel_confirmado) return "confirmado";
   if (i.nivel_proposto) return "pendente";
   return "sem";
@@ -982,8 +997,8 @@ function ultimaAlteracao(i) {
 }
 
 function opcoesFiltroLista() {
-  const opcoes = [["todos", "Todos"]];
-  if (temNiveis()) opcoes.push(["confirmado", "Confirmados"], ["pendente", "Por confirmar"], ["sem", "Sem nível"]);
+  const opcoes = [["todos", "Todos"], ["confirmado", "Aceites"], ["pendente", "Propostos"]];
+  if (temNiveis()) opcoes.push(["sem", "Sem proposta"]);
   opcoes.push(["reconfirmar", "Por reconfirmar"]);
   return opcoes;
 }
@@ -1087,7 +1102,7 @@ function desenharLista() {
     tr.append(el("td", i.escalao));
     if (temNiveis()) tr.append(el("td", i.nivel_confirmado ?? i.nivel_proposto ?? "—"));
 
-    const classeEstado = l.categoria === "confirmado" ? "estado confirmado" : l.categoria === "inscrito" ? "" : "estado pendente";
+    const classeEstado = l.categoria === "confirmado" ? "estado confirmado" : "estado pendente";
     const celulaEstado = el("td");
     celulaEstado.append(el("span", ROTULOS_ESTADO[l.categoria], classeEstado));
     tr.append(celulaEstado);
@@ -1143,7 +1158,7 @@ function exportarLista() {
 }
 
 async function selecionarClube(codigo) {
-  if (vista === "matriz") return renderMatriz(codigo);
+  if (vista === "ginastas") return renderGinastas(codigo);
   if (vista === "plantel") return renderPlantel(codigo);
   clubeAtivo = codigo;
   marcar($("tabs"), codigo);
@@ -1324,7 +1339,7 @@ function painelNivel(insc) {
     btnProp.disabled = true;
     const ok = await guardarCampo("nivel_proposto", selProp.value, insc.id, msgProp);
     btnProp.disabled = false;
-    if (ok) selecionarClube(clubeAtivo);
+    if (ok) recarregarFicha("Proposta guardada.");
   });
   linhaProp.append(el("label", "Nível proposto", null), selProp, btnProp);
   caixa.append(linhaProp, msgProp);
@@ -1340,7 +1355,7 @@ function painelNivel(insc) {
       btnConf.disabled = true;
       const ok = await guardarCampo("nivel_confirmado", selConf.value, insc.id, msgConf);
       btnConf.disabled = false;
-      if (ok) selecionarClube(clubeAtivo);
+      if (ok) recarregarFicha("Aceitação guardada.");
     });
     linhaConf.append(el("label", "Nível confirmado", null), selConf, btnConf);
     caixa.append(linhaConf, msgConf);
@@ -1351,6 +1366,34 @@ function painelNivel(insc) {
     caixa.append(el("div", confInfo, `estado ${insc.nivel_confirmado ? "confirmado" : "pendente"}`));
   }
 
+  return caixa;
+}
+
+// Trampolim: a inscrição fica proposta até o selecionador a aceitar (ou retirar a aceitação).
+function painelInscricaoTri(insc) {
+  const caixa = el("div", null, "nivel-box");
+  const aceite = Boolean(insc.confirmado_em);
+  const texto = aceite
+    ? `Aceite${insc.confirmado_em ? " em " + dataCurta(insc.confirmado_em) : ""}.`
+    : `Proposto${insc.proposto_em ? " em " + dataCurta(insc.proposto_em) : ""}, ainda não aceite pelo selecionador.`;
+  caixa.append(el("div", texto, `estado ${aceite ? "confirmado" : "pendente"}`));
+
+  if (!ehAdmin()) return caixa;
+  const bAceite = el("button", aceite ? "Retirar aceitação" : "Aceitar inscrição", aceite ? "secundario" : null);
+  bAceite.type = "button";
+  const msg = el("div", null, "msg");
+  bAceite.addEventListener("click", async () => {
+    bAceite.disabled = true;
+    const { error } = await sb.rpc("definir_aceite_inscricao", { p_id: insc.id, p_aceite: !aceite });
+    bAceite.disabled = false;
+    if (error) {
+      msg.textContent = error.message;
+      msg.classList.add("erro");
+      return;
+    }
+    recarregarFicha(aceite ? "Aceitação retirada." : "Inscrição aceite.");
+  });
+  caixa.append(bAceite, msg);
   return caixa;
 }
 
@@ -1397,13 +1440,26 @@ const dadosLista = (campos) => {
   return dl;
 };
 
-function folhaDmt(requisitos, genero, marcas) {
+const ROTULO_MARCA = { Cumprido: "X", "Em aprendizagem": "A", "Não cumpre": "Não cumpre" };
+
+function folhaDmt(g, requisitos, editavel) {
   const frag = el("div");
-  const filtrados = requisitos.filter((r) => r.genero === genero);
+  const filtrados = requisitos.filter((r) => r.genero === g.genero);
   if (!filtrados.length) {
     frag.append(el("p", "Sem elementos de referência para este escalão.", "vazio"));
     return frag;
   }
+  const estados = g.marcas.dmt;
+  const resumo = el("p", null, "sub");
+  const atualizarResumo = () => {
+    const cumpridos = filtrados.filter((r) => estados.get(r.id) === "Cumprido").length;
+    resumo.textContent = `Critérios cumpridos: ${cumpridos} de ${filtrados.length}`;
+  };
+  atualizarResumo();
+  frag.append(resumo);
+  const msg = el("div", null, "msg");
+  frag.append(msg);
+
   const grupos = new Map();
   for (const r of filtrados) {
     const chave = r.rotulo ? `${r.nivel} (${r.rotulo})` : r.nivel;
@@ -1412,32 +1468,228 @@ function folhaDmt(requisitos, genero, marcas) {
   }
   for (const [titulo, linhas] of grupos) {
     frag.append(el("h4", titulo));
-    frag.append(tabela(
-      ["Elemento", "Posição", "Momento", "Marca"],
-      linhas.map((r) => {
-        const estado = marcas.get(r.id);
-        const marca = estado === "Cumprido" ? "X" : estado === "Em aprendizagem" ? "A" : "";
-        return [celula(r.codigo), celula(r.posicoes), celula(r.momento), celula(marca, "marca-folha")];
-      }),
-    ));
+    const t = el("table", null, "folha-dmt");
+    const cabeca = el("tr");
+    for (const c of ["Elemento", "Posição", "Momento", "Marca"]) cabeca.append(el("th", c));
+    t.append(el("thead"), el("tbody"));
+    t.querySelector("thead").append(cabeca);
+    for (const r of linhas) {
+      const tr = el("tr");
+      tr.append(el("td", r.codigo), el("td", r.posicoes), el("td", r.momento));
+      const td = el("td", null, "marca-folha");
+      if (editavel) {
+        const sel = selectComValor(["", ...ESTADOS_DMT], estados.get(r.id) ?? "", `Marca do elemento ${r.codigo}, ${r.posicoes}, ${r.momento}`);
+        for (const o of sel.options) o.textContent = o.value === "" ? "—" : ROTULO_MARCA[o.value];
+        sel.dataset.anterior = estados.get(r.id) ?? "";
+        sel.addEventListener("change", () => alterarMarcaDmt(g, r, sel, msg, atualizarResumo));
+        td.append(sel);
+      } else {
+        const estado = estados.get(r.id);
+        td.textContent = estado === "Cumprido" ? "X" : estado === "Em aprendizagem" ? "A" : "";
+      }
+      tr.append(td);
+      t.querySelector("tbody").append(tr);
+    }
+    const caixa = el("div", null, "tabela-caixa");
+    caixa.append(t);
+    frag.append(caixa);
   }
   return frag;
 }
 
-function folhaTri(declaracoes) {
-  if (!declaracoes.length) return el("p", "Sem elementos declarados.", "vazio");
-  return tabela(
-    ["Data", "Divisão", "Tipo", "Elemento", "Estado", "Cumpre"],
-    declaracoes.map((d) => [
-      celula(dataCurta(d.data_registo)),
-      celula(d.divisao),
-      celula(d.tipo),
-      celula(d.elemento),
-      celula(d.estado),
-      celula(d.cumpre),
-    ]),
-  );
+async function alterarMarcaDmt(g, r, sel, msg, atualizarResumo) {
+  const valor = sel.value;
+  sel.disabled = true;
+  const res = valor
+    ? await sb.from("avaliacoes_dmt").upsert({ ginasta_id: g.id, requisito_id: r.id, estado: valor, atualizado_em: new Date().toISOString() }, { onConflict: "ginasta_id,requisito_id" })
+    : await sb.from("avaliacoes_dmt").delete().eq("ginasta_id", g.id).eq("requisito_id", r.id);
+  sel.disabled = false;
+  if (res.error) {
+    msg.textContent = "Não foi possível guardar esta marca. Tente de novo.";
+    msg.className = "msg erro";
+    sel.value = sel.dataset.anterior;
+    return;
+  }
+  sel.dataset.anterior = valor;
+  if (valor) g.marcas.dmt.set(r.id, valor);
+  else g.marcas.dmt.delete(r.id);
+  msg.textContent = "";
+  msg.className = "msg";
+  atualizarResumo();
 }
+
+function secaoTri(g, editavel) {
+  const frag = el("div");
+  const referencia = el("details", null, "ref-1d");
+  referencia.append(el("summary", "Requisitos da 1ª Divisão (referência)"));
+  referencia.append(tabela(
+    ["Escalão", "Idade", "Requisitos F1"],
+    REQUISITOS_1D_TRI.map(([escalao, idade, texto]) => [celula(escalao), celula(idade), celula(texto)]),
+  ));
+  frag.append(referencia);
+
+  const msg = el("div", null, "msg");
+  frag.append(msg);
+  const declaracoes = g.marcas.tri;
+  if (!declaracoes.length) {
+    frag.append(el("p", "Ainda não há declarações para este ginasta.", "vazio"));
+  } else {
+    const titulos = ["Data", "Divisão", "Tipo", "Elemento ou ligação", "Estado", "Cumpre o requisito", "Observações"];
+    if (editavel) titulos.push("");
+    const t = el("table", null, "folha-tri");
+    const cabeca = el("tr");
+    for (const c of titulos) cabeca.append(el("th", c));
+    t.append(el("thead"), el("tbody"));
+    t.querySelector("thead").append(cabeca);
+    for (const d of declaracoes) {
+      const tr = el("tr");
+      tr.append(el("td", dataSimples(d.data_registo)), el("td", d.divisao), el("td", d.tipo), el("td", d.elemento));
+      if (editavel) {
+        const selE = selectComValor(ESTADOS_TRI, d.estado, `Estado de ${d.elemento}`);
+        selE.dataset.anterior = d.estado;
+        selE.addEventListener("change", () => alterarDeclaracaoFicha(g, d.id, "estado", selE, msg));
+        const selC = selectComValor(CUMPRE_TRI, d.cumpre, `Cumpre o requisito: ${d.elemento}`);
+        selC.dataset.anterior = d.cumpre;
+        selC.addEventListener("change", () => alterarDeclaracaoFicha(g, d.id, "cumpre", selC, msg));
+        const tdE = el("td");
+        tdE.append(selE);
+        const tdC = el("td");
+        tdC.append(selC);
+        tr.append(tdE, tdC, el("td", d.observacoes ?? "—"));
+        const apagar = el("button", "Apagar", "secundario");
+        apagar.type = "button";
+        apagar.addEventListener("click", () => apagarDeclaracao(d, msg));
+        const tdA = el("td");
+        tdA.append(apagar);
+        tr.append(tdA);
+      } else {
+        tr.append(el("td", d.estado), el("td", d.cumpre), el("td", d.observacoes ?? "—"));
+      }
+      t.querySelector("tbody").append(tr);
+    }
+    const caixa = el("div", null, "tabela-caixa");
+    caixa.append(t);
+    frag.append(caixa);
+  }
+  if (editavel) frag.append(formularioDeclaracao(g));
+  return frag;
+}
+
+async function alterarDeclaracaoFicha(g, id, campoNome, sel, msg) {
+  sel.disabled = true;
+  const { error } = await sb.from("declaracoes_tri").update({ [campoNome]: sel.value }).eq("id", id);
+  sel.disabled = false;
+  if (error) {
+    msg.textContent = "Não foi possível guardar a alteração. Tente de novo.";
+    msg.className = "msg erro";
+    sel.value = sel.dataset.anterior;
+    return;
+  }
+  sel.dataset.anterior = sel.value;
+  const d = g.marcas.tri.find((x) => x.id === id);
+  if (d) d[campoNome] = sel.value;
+  msg.textContent = "Alteração guardada.";
+  msg.className = "msg ok";
+}
+
+async function apagarDeclaracao(d, msg) {
+  if (!window.confirm(`Apagar a declaração de «${d.elemento}»?`)) return;
+  const { error } = await sb.from("declaracoes_tri").delete().eq("id", d.id);
+  if (error) {
+    msg.textContent = "Não foi possível apagar a declaração.";
+    msg.className = "msg erro";
+    return;
+  }
+  await recarregarFicha("Declaração apagada.");
+}
+
+function formularioDeclaracao(g) {
+  const form = el("form");
+  const inpData = el("input");
+  inpData.type = "date";
+  inpData.value = dataHoje();
+  inpData.required = true;
+  const selDivisao = selectComValor(DIVISOES_TRI, DIVISOES_TRI[0]);
+  const selTipo = selectComValor(TIPOS_TRI, TIPOS_TRI[0]);
+  const inpElemento = el("input");
+  inpElemento.type = "text";
+  inpElemento.placeholder = "Ex.: salto com 270º e receção dorsal";
+  const selEstado = selectComValor(ESTADOS_TRI, ESTADOS_TRI[0]);
+  const selCumpre = selectComValor(CUMPRE_TRI, CUMPRE_TRI[0]);
+  const txtObs = el("textarea");
+  txtObs.rows = 2;
+  const grelha = el("div", null, "form-tri");
+  const campoObs = campo("Observações", txtObs);
+  campoObs.classList.add("largo");
+  grelha.append(
+    campo("Data", inpData),
+    campo("Divisão", selDivisao),
+    campo("Tipo", selTipo),
+    campo("Elemento ou ligação", inpElemento),
+    campo("Estado", selEstado),
+    campo("Cumpre o requisito", selCumpre),
+    campoObs,
+  );
+  const msg = el("div", null, "msg");
+  const botao = el("button", "Guardar declaração");
+  botao.type = "submit";
+  form.append(el("h4", "Nova declaração"), grelha, msg, botao);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!inpElemento.value.trim()) {
+      msg.textContent = "Escreva o elemento ou a ligação declarada.";
+      msg.className = "msg erro";
+      return;
+    }
+    botao.disabled = true;
+    const { error } = await sb.from("declaracoes_tri").insert({
+      ginasta_id: Number(g.id),
+      data_registo: inpData.value,
+      divisao: selDivisao.value,
+      tipo: selTipo.value,
+      elemento: inpElemento.value.trim(),
+      estado: selEstado.value,
+      cumpre: selCumpre.value,
+      observacoes: txtObs.value.trim() || null,
+    });
+    botao.disabled = false;
+    if (error) {
+      msg.textContent = "Não foi possível guardar a declaração. Confirme os campos e tente de novo.";
+      msg.className = "msg erro";
+      return;
+    }
+    await recarregarFicha("Declaração guardada.");
+  });
+  return form;
+}
+
+// Seleção do ginasta: uma linha por modalidade; a ativa define a folha e o nível que se veem.
+function secaoSelecao(g) {
+  const frag = el("div");
+  frag.append(el("h3", "Seleção"));
+  const lista = el("div", null, "selecao-lista");
+  for (const x of g.inscricoes) {
+    const ativa = x.modalidade === modalidadeAtiva;
+    const b = el("button", null, ativa ? "selecao-item ativo" : "selecao-item");
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(ativa));
+    const estado = estadoSelecao(x).texto + (g.confirmado_ano < anoAtual() ? " · a reconfirmar" : "");
+    b.append(el("strong", `${nomeModalidade(x.modalidade)} · ${x.escalao}`), el("span", estado, "estado-selecao"));
+    b.addEventListener("click", () => {
+      if (!ativa) abrirFicha({ id: x.id, ginastas: { id: g.id, clube: g.clube } });
+    });
+    lista.append(b);
+  }
+  frag.append(lista);
+  return frag;
+}
+
+// Volta a abrir a ficha atual com os dados frescos (depois de uma alteração).
+async function recarregarFicha(aviso) {
+  if (fichaAtual) await abrirFicha(fichaAtual, aviso);
+}
+
+const SELECT_TODOS = "id, modalidade, escalao, nivel_proposto, proposto_em, nivel_confirmado, confirmado_em, ginastas!inner(id, nome, genero, clube, confirmado_ano, data_nascimento, foto_path)";
 
 async function carregarMarcasFicha(ginastaId) {
   if (temNiveis()) {
@@ -1446,16 +1698,17 @@ async function carregarMarcasFicha(ginastaId) {
   }
   const { data } = await sb
     .from("declaracoes_tri")
-    .select("data_registo, divisao, tipo, elemento, estado, cumpre")
+    .select("id, data_registo, divisao, tipo, elemento, estado, cumpre, observacoes")
     .eq("ginasta_id", ginastaId)
     .order("data_registo");
   return { tri: data ?? [] };
 }
 
-async function abrirFicha(i) {
-  const [{ data: insc, error: e1 }, { data: g, error: e2 }, { data: trs, error: e3 }] = await Promise.all([
+async function abrirFicha(i, aviso) {
+  fichaAtual = i;
+  const [{ data: insc, error: e1 }, { data: g, error: e2 }, { data: trs, error: e3 }, { data: todas, error: e4 }] = await Promise.all([
     sb.from("inscricoes")
-      .select("id, escalao, nivel_proposto, proposto_em, nivel_confirmado, confirmado_em")
+      .select("id, modalidade, escalao, nivel_proposto, proposto_em, nivel_confirmado, confirmado_em")
       .eq("id", i.id)
       .single(),
     sb.from("ginastas")
@@ -1463,14 +1716,17 @@ async function abrirFicha(i) {
       .eq("id", i.ginastas.id)
       .single(),
     sb.from("treinadores").select(SELECT_TREINADOR).eq("clube", i.ginastas.clube).order("nome_completo"),
+    sb.from("inscricoes").select("id, modalidade, escalao, nivel_proposto, nivel_confirmado, confirmado_em").eq("ginasta_id", i.ginastas.id),
   ]);
-  if (e1 || e2 || e3 || !insc || !g) {
+  if (e1 || e2 || e3 || e4 || !insc || !g) {
     mensagem("Não foi possível abrir a ficha.");
     return;
   }
   g.id = i.ginastas.id;
   g.clube = i.ginastas.clube;
+  modalidadeAtiva = insc.modalidade;
   g.treinadores = trs ?? [];
+  g.inscricoes = (todas ?? []).sort((a, b) => (ORDEM_MODALIDADE[a.modalidade] ?? 9) - (ORDEM_MODALIDADE[b.modalidade] ?? 9));
   g.fotoUrl = null;
   if (g.foto_path) {
     const { data: s } = await sb.storage.from("fotos").createSignedUrl(g.foto_path, 3600);
@@ -1478,8 +1734,8 @@ async function abrirFicha(i) {
   }
   g.marcas = await carregarMarcasFicha(g.id);
   const requisitos = temNiveis() ? await carregarRequisitos(insc.escalao) : [];
-  preencherFicha(g, insc, requisitos);
-  $("ficha").showModal();
+  preencherFicha(g, insc, requisitos, aviso);
+  if (!$("ficha").open) $("ficha").showModal();
 }
 
 const podeEditarGinasta = (g) => ehAdmin() || perfil?.clube === g.clube;
@@ -1654,12 +1910,13 @@ function preencherFicha(g, insc, requisitos, aviso) {
       mRe.textContent = "Reconfirmado.";
       mRe.classList.add("ok");
       g.confirmado_ano = anoAtual();
-      selecionarClube(clubeAtivo);
+      recarregarFicha(`Reconfirmado para ${anoAtual()}.`);
     });
     bloco.append(bRe, mRe);
     corpo.append(el("h3", "Confirmação"), bloco);
   }
 
+  corpo.append(secaoSelecao(g));
   corpo.append(el("h3", "Informação pessoal"));
   if (g.fotoUrl) {
     const foto = el("img");
@@ -1686,14 +1943,18 @@ function preencherFicha(g, insc, requisitos, aviso) {
   if (temNiveis()) {
     corpo.append(el("h3", "Nível"));
     corpo.append(painelNivel(insc));
+  } else {
+    corpo.append(el("h3", "Inscrição"));
+    corpo.append(painelInscricaoTri(insc));
   }
 
   corpo.append(el("h3", "Elementos que executa"));
+  const editavel = podeEditarGinasta(g);
   if (temNiveis()) {
     corpo.append(el("p", "X = cumprido · A = em aprendizagem", "sub"));
-    corpo.append(folhaDmt(requisitos, g.genero, g.marcas?.dmt ?? new Map()));
+    corpo.append(folhaDmt(g, requisitos, editavel));
   } else {
-    corpo.append(folhaTri(g.marcas?.tri ?? []));
+    corpo.append(secaoTri(g, editavel));
   }
 
   if (podeEditarGinasta(g)) {
@@ -1788,7 +2049,6 @@ const REQUISITOS_1D_TRI = [
   ["Seniores", "a partir de 17 anos", "1 elemento com receção ventral ou dorsal. 1 elemento com início de ventral ou dorsal em combinação com o anterior requisito. 2 elementos com dificuldade que não podem ser repetidos na F2."],
 ];
 
-const SELECT_INSCRITOS = "id, escalao, nivel_proposto, proposto_em, nivel_confirmado, confirmado_em, ginastas!inner(id, nome, genero, clube, confirmado_ano, data_nascimento)";
 
 const dataHoje = () => {
   const d = new Date();
@@ -2156,8 +2416,10 @@ function formularioTreinador(t, codigo) {
   return form;
 }
 
-function abrirMatriz() {
-  mostrarVista("matriz");
+// ---------- Ginastas do clube (todas as modalidades) ----------
+
+function abrirGinastas() {
+  mostrarVista("ginastas");
   construirTabsClubes();
   const visiveis = clubesVisiveis();
   if (!visiveis.length) {
@@ -2168,321 +2430,114 @@ function abrirMatriz() {
   selecionarClube(inicial);
 }
 
-async function renderMatriz(codigo) {
+async function renderGinastas(codigo) {
   clubeAtivo = codigo;
   marcar($("tabs"), codigo);
   const pedido = ++pedidoAtual;
-  const caixa = $("ecra-matriz");
-  caixa.replaceChildren();
+  const lista = $("lista");
+  lista.replaceChildren();
+  painelAtual?.remove();
+  painelAtual = null;
+  barraAtual?.remove();
+  barraAtual = null;
   limparMensagem();
 
-  const { data, error } = await sb
-    .from("inscricoes")
-    .select(SELECT_INSCRITOS)
-    .eq("modalidade", modalidadeAtiva)
-    .eq("ginastas.clube", codigo);
+  const { data, error } = await sb.from("inscricoes").select(SELECT_TODOS).eq("ginastas.clube", codigo);
   if (pedido !== pedidoAtual) return;
   if (error) {
     mensagem("Não foi possível carregar os ginastas.");
     return;
   }
 
-  const ginastas = (data ?? [])
-    .map((i) => ({ id: i.ginastas.id, nome: i.ginastas.nome, genero: i.ginastas.genero, escalao: i.escalao }))
-    .sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
-  if (!ginastas.length) {
-    mensagem(`Não há ginastas de ${nomeModalidade(modalidadeAtiva)} neste clube.`);
+  const porGinasta = new Map();
+  for (const i of data ?? []) {
+    if (!porGinasta.has(i.ginastas.id)) porGinasta.set(i.ginastas.id, { ginasta: i.ginastas, inscricoes: [] });
+    porGinasta.get(i.ginastas.id).inscricoes.push(i);
+  }
+  const grupos = [...porGinasta.values()]
+    .map((g) => ({ ...g, inscricoes: g.inscricoes.sort((a, b) => (ORDEM_MODALIDADE[a.modalidade] ?? 9) - (ORDEM_MODALIDADE[b.modalidade] ?? 9)) }))
+    .sort((a, b) => a.ginasta.nome.localeCompare(b.ginasta.nome, "pt"));
+  if (!grupos.length) {
+    mensagem("Ainda não há ginastas deste clube na seleção.");
     return;
   }
 
-  caixa.append(el("h2", `Matriz de saltos · ${nomeModalidade(modalidadeAtiva)} · ${nomeClube(codigo)}`));
-  if (modalidadeAtiva === "TRI") await desenharTRI(caixa, ginastas, codigo, pedido);
-  else await desenharMatrizDMT(caixa, ginastas, pedido);
-}
-
-async function desenharMatrizDMT(caixa, ginastas, pedido) {
-  const [reqs, avs, escs] = await Promise.all([
-    sb.from("requisitos").select("id, escalao, nivel, rotulo, genero, momento, codigo, posicoes, observacao").eq("modalidade", "DMT"),
-    sb.from("avaliacoes_dmt").select("ginasta_id, requisito_id, estado"),
-    sb.from("escaloes").select("nome, idade_min").eq("modalidade", "DMT"),
-  ]);
-  if (pedido !== pedidoAtual) return;
-  if (reqs.error || avs.error || escs.error) {
-    mensagem("Não foi possível carregar a matriz.");
-    return;
+  const caminhos = [...new Set(grupos.map((g) => g.ginasta.foto_path).filter(Boolean))];
+  const urlsFotos = new Map();
+  if (caminhos.length) {
+    const { data: urls } = await sb.storage.from("fotos").createSignedUrls(caminhos, 3600);
+    if (pedido !== pedidoAtual) return;
+    for (const u of urls ?? []) if (u.signedUrl) urlsFotos.set(u.path, u.signedUrl);
   }
+  for (const g of grupos) g.ginasta.fotoUrl = urlsFotos.get(g.ginasta.foto_path) ?? null;
 
-  const ordemEscalao = new Map(
-    [...(escs.data ?? [])].sort((a, b) => (a.idade_min ?? 0) - (b.idade_min ?? 0)).map((e, k) => [e.nome, k]),
-  );
-  const aplica = (r, g) => r.escalao === g.escalao && r.genero === g.genero;
-  const criterios = (reqs.data ?? [])
-    .filter((r) => ginastas.some((g) => aplica(r, g)))
-    .sort((a, b) => (ordemEscalao.get(a.escalao) ?? 99) - (ordemEscalao.get(b.escalao) ?? 99)
-      || a.nivel.localeCompare(b.nivel, "pt")
-      || a.genero.localeCompare(b.genero, "pt")
-      || a.codigo.localeCompare(b.codigo, "pt", { numeric: true }));
-
-  const ids = new Set(ginastas.map((g) => g.id));
-  const estados = new Map();
-  for (const a of avs.data ?? []) {
-    if (ids.has(a.ginasta_id)) estados.set(`${a.ginasta_id}|${a.requisito_id}`, a.estado);
-  }
-
-  caixa.append(el("p", "Escolha o estado de cada elemento para cada ginasta. Só aparecem os elementos do escalão e do género de cada ginasta. Deixe em «—» o que ainda não foi trabalhado.", "sub secao-matriz"));
-  if (!criterios.length) {
-    caixa.append(el("p", "Não há elementos de referência para os escalões destes ginastas.", "vazio"));
-    return;
-  }
-
-  const tabelaEl = el("table", null, "matriz");
-  const cabeca = el("tr");
-  for (const titulo of ["Escalão", "Nível", "Género", "Elemento", "Posição", "Momento"]) cabeca.append(el("th", titulo));
-  for (const g of ginastas) {
-    const th = el("th");
-    th.append(el("span", g.nome), el("div", `${g.escalao} · ${g.genero}`, "sub"));
-    cabeca.append(th);
-  }
-  tabelaEl.append(el("thead"), el("tbody"), el("tfoot"));
-  tabelaEl.querySelector("thead").append(cabeca);
-
-  const totais = new Map();
-  const atualizarTotais = () => {
-    for (const g of ginastas) {
-      const aplicaveis = criterios.filter((r) => aplica(r, g));
-      const cumpridos = aplicaveis.filter((r) => estados.get(`${g.id}|${r.id}`) === "Cumprido").length;
-      totais.get(g.id).textContent = `${cumpridos} de ${aplicaveis.length}`;
-    }
-  };
-
-  const corpo = tabelaEl.querySelector("tbody");
-  for (const r of criterios) {
-    const tr = el("tr");
-    const nivel = r.rotulo ? `${r.nivel} (${r.rotulo})` : r.nivel;
-    tr.append(el("td", r.escalao), el("td", nivel), el("td", r.genero));
-    const tdElemento = el("td", r.codigo);
-    if (r.observacao) tdElemento.title = r.observacao;
-    tr.append(tdElemento, el("td", r.posicoes), el("td", r.momento));
-
-    for (const g of ginastas) {
-      const td = el("td");
-      if (!aplica(r, g)) {
-        td.textContent = "—";
-        td.className = "nao-aplica";
-        td.setAttribute("aria-label", "Não se aplica");
-      } else {
-        const sel = selectComValor(["", ...ESTADOS_DMT], estados.get(`${g.id}|${r.id}`) ?? "", `${g.nome}: elemento ${r.codigo}, ${r.posicoes}, ${r.momento}`);
-        sel.className = "estado-celula";
-        sel.dataset.anterior = estados.get(`${g.id}|${r.id}`) ?? "";
-        for (const o of sel.options) if (o.value === "") o.textContent = "—";
-        sel.addEventListener("change", async () => {
-          const valor = sel.value;
-          const chave = `${g.id}|${r.id}`;
-          sel.disabled = true;
-          const res = valor
-            ? await sb.from("avaliacoes_dmt").upsert({ ginasta_id: g.id, requisito_id: r.id, estado: valor, atualizado_em: new Date().toISOString() }, { onConflict: "ginasta_id,requisito_id" })
-            : await sb.from("avaliacoes_dmt").delete().eq("ginasta_id", g.id).eq("requisito_id", r.id);
-          sel.disabled = false;
-          if (res.error) {
-            mensagem("Não foi possível guardar esta alteração. Tente de novo.");
-            sel.value = sel.dataset.anterior;
-            return;
-          }
-          sel.dataset.anterior = valor;
-          if (valor) estados.set(chave, valor);
-          else estados.delete(chave);
-          atualizarTotais();
-        });
-        td.append(sel);
-      }
-      tr.append(td);
-    }
-    corpo.append(tr);
-  }
-
-  const rodape = el("tr");
-  const celulaRotulo = el("td", "Critérios cumpridos");
-  celulaRotulo.colSpan = 6;
-  rodape.append(celulaRotulo);
-  for (const g of ginastas) {
-    const td = el("td");
-    totais.set(g.id, td);
-    rodape.append(td);
-  }
-  tabelaEl.querySelector("tfoot").append(rodape);
-
-  const caixaTabela = el("div", null, "matriz-caixa");
-  caixaTabela.append(tabelaEl);
-  caixa.append(caixaTabela);
-  atualizarTotais();
-}
-
-async function desenharTRI(caixa, ginastas, codigo, pedido) {
-  const referencia = el("section", null, "card secao-matriz");
-  referencia.append(el("h3", "Requisitos da 1ª Divisão"));
-  referencia.append(tabela(
-    ["Escalão", "Idade", "Requisitos F1"],
-    REQUISITOS_1D_TRI.map(([escalao, idade, texto]) => [celula(escalao), celula(idade), celula(texto)]),
-  ));
-  caixa.append(referencia);
-
-  const { data, error } = await sb
-    .from("declaracoes_tri")
-    .select("id, ginasta_id, data_registo, divisao, tipo, elemento, estado, cumpre, observacoes")
-    .order("data_registo", { ascending: false });
-  if (pedido !== pedidoAtual) return;
-  if (error) {
-    mensagem("Não foi possível carregar as declarações.");
-    return;
-  }
-
-  const porGinasta = new Map(ginastas.map((g) => [g.id, g]));
-  const declaracoes = (data ?? []).filter((d) => porGinasta.has(d.ginasta_id));
-
-  // Nova declaração
-  const form = el("form", null, "card secao-matriz");
-  form.append(el("h3", "Nova declaração"));
-  const selGinasta = el("select");
-  selGinasta.setAttribute("aria-label", "Ginasta");
-  for (const g of ginastas) selGinasta.append(opcao(String(g.id), `${g.nome} (${g.escalao})`));
-  const inpData = el("input");
-  inpData.type = "date";
-  inpData.value = dataHoje();
-  inpData.required = true;
-  const selDivisao = selectComValor(DIVISOES_TRI, DIVISOES_TRI[0]);
-  const selTipo = selectComValor(TIPOS_TRI, TIPOS_TRI[0]);
-  const inpElemento = el("input");
-  inpElemento.type = "text";
-  inpElemento.placeholder = "Ex.: salto com 270º e receção dorsal";
-  const selEstado = selectComValor(ESTADOS_TRI, ESTADOS_TRI[0]);
-  const selCumpre = selectComValor(CUMPRE_TRI, CUMPRE_TRI[0]);
-  const txtObs = el("textarea");
-  txtObs.rows = 2;
-  const botao = el("button", "Guardar declaração");
-  botao.type = "submit";
-  const grelha = el("div", null, "form-tri");
-  grelha.append(
-    campo("Ginasta", selGinasta),
-    campo("Data", inpData),
-    campo("Divisão", selDivisao),
-    campo("Tipo", selTipo),
-    campo("Elemento ou ligação", inpElemento),
-    campo("Estado", selEstado),
-    campo("Cumpre o requisito", selCumpre),
-  );
-  const campoObs = campo("Observações", txtObs);
-  campoObs.classList.add("largo");
-  grelha.append(campoObs);
-  form.append(grelha, botao);
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!inpElemento.value.trim()) {
-      mensagem("Escreva o elemento ou a ligação declarada.");
-      return;
-    }
-    botao.disabled = true;
-    const { error: erro } = await sb.from("declaracoes_tri").insert({
-      ginasta_id: Number(selGinasta.value),
-      data_registo: inpData.value,
-      divisao: selDivisao.value,
-      tipo: selTipo.value,
-      elemento: inpElemento.value.trim(),
-      estado: selEstado.value,
-      cumpre: selCumpre.value,
-      observacoes: txtObs.value.trim() || null,
-    });
-    botao.disabled = false;
-    if (erro) {
-      mensagem("Não foi possível guardar a declaração. Confirme os campos e tente de novo.");
-      return;
-    }
-    renderMatriz(codigo);
-  });
-  caixa.append(form);
-
-  // Declarações deste clube
-  const lista = el("section", null, "card secao-matriz");
-  lista.append(el("h3", "Declarações do clube"));
-  if (!declaracoes.length) {
-    lista.append(el("p", "Ainda não há declarações neste clube.", "vazio"));
-    caixa.append(lista);
-    return;
-  }
-  const caixaTabela = el("div", null, "tabela-caixa");
+  const colunas = [["", "col-foto"], ["Ginasta", ""], ["Nascimento", "secundaria"], ["Trampolim", ""], ["DMT", ""]];
   const tabelaEl = el("table", null, "tabela-ginastas");
   const cabeca = el("tr");
-  for (const titulo of ["Data", "Ginasta", "Divisão", "Tipo", "Elemento ou ligação", "Estado", "Cumpre o requisito", "Observações", ""]) {
-    cabeca.append(el("th", titulo));
+  for (const [nome, classe] of colunas) {
+    const th = el("th", nome, classe);
+    th.scope = "col";
+    cabeca.append(th);
   }
   tabelaEl.append(el("thead"), el("tbody"));
   tabelaEl.querySelector("thead").append(cabeca);
-  for (const d of declaracoes) {
-    const tr = el("tr");
-    tr.append(el("td", dataSimples(d.data_registo)), el("td", porGinasta.get(d.ginasta_id).nome), el("td", d.divisao), el("td", d.tipo), el("td", d.elemento));
-    const selE = selectComValor(ESTADOS_TRI, d.estado, `Estado de ${d.elemento}`);
-    selE.dataset.anterior = d.estado;
-    selE.addEventListener("change", () => alterarDeclaracao(d.id, "estado", selE, codigo));
-    const selC = selectComValor(CUMPRE_TRI, d.cumpre, `Cumpre o requisito: ${d.elemento}`);
-    selC.dataset.anterior = d.cumpre;
-    selC.addEventListener("change", () => alterarDeclaracao(d.id, "cumpre", selC, codigo));
-    const tdE = el("td"); tdE.append(selE);
-    const tdC = el("td"); tdC.append(selC);
-    tr.append(tdE, tdC, el("td", d.observacoes ?? "—"));
-    const apagar = el("button", "Apagar", "secundario");
-    apagar.type = "button";
-    apagar.addEventListener("click", async () => {
-      if (!window.confirm(`Apagar a declaração de «${d.elemento}»?`)) return;
-      const { error: erro } = await sb.from("declaracoes_tri").delete().eq("id", d.id);
-      if (erro) {
-        mensagem("Não foi possível apagar a declaração.");
-        return;
+
+  for (const g of grupos) {
+    const tr = el("tr", null, "item");
+    tr.tabIndex = 0;
+    const celulaFoto = el("td", null, "col-foto");
+    celulaFoto.append(miniaturaGinasta(g.ginasta));
+    const celulaNome = el("td");
+    celulaNome.append(el("strong", g.ginasta.nome), el("div", g.ginasta.genero, "sub"));
+    if (g.ginasta.confirmado_ano < anoAtual()) celulaNome.append(el("div", "Por reconfirmar", "sub"));
+    tr.append(celulaFoto, celulaNome, el("td", dataOuTraco(g.ginasta.data_nascimento), "secundaria"));
+    for (const modalidade of ["TRI", "DMT"]) {
+      const x = g.inscricoes.find((i) => i.modalidade === modalidade);
+      const td = el("td");
+      if (x) {
+        const estado = estadoSelecao(x);
+        td.append(el("div", x.escalao), el("span", estado.texto, `estado ${estado.classe}`.trim()));
+      } else {
+        td.textContent = "—";
       }
-      renderMatriz(codigo);
+      tr.append(td);
+    }
+    const abrir = () => abrirFicha(g.inscricoes[0]);
+    tr.addEventListener("click", abrir);
+    tr.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") abrir();
     });
-    const tdA = el("td"); tdA.append(apagar);
-    tr.append(tdA);
     tabelaEl.querySelector("tbody").append(tr);
   }
-  caixaTabela.append(tabelaEl);
-  lista.append(caixaTabela);
-  caixa.append(lista);
+  const caixa = el("div", null, "tabela-caixa");
+  caixa.append(tabelaEl);
+  lista.append(caixa);
 }
 
-async function alterarDeclaracao(id, campoNome, sel, codigo) {
-  sel.disabled = true;
-  const { error: erro } = await sb.from("declaracoes_tri").update({ [campoNome]: sel.value }).eq("id", id);
-  sel.disabled = false;
-  if (erro) {
-    mensagem("Não foi possível guardar a alteração. Tente de novo.");
-    sel.value = sel.dataset.anterior;
-    return;
-  }
-  sel.dataset.anterior = sel.value;
-}
-
+// Ginastas (landing) e modalidades usam a lista; plantel e propostas têm ecrã próprio.
 function mostrarVista(v) {
   vista = v;
   const inscricoes = v === "inscricoes";
-  const matriz = v === "matriz";
+  const ginastas = v === "ginastas";
   const plantel = v === "plantel";
-  $("tabs").classList.toggle("hidden", v === "propostas" || v === "plantel");
-  $("lista").classList.toggle("hidden", !inscricoes);
-  $("ecra-matriz").classList.toggle("hidden", !matriz);
+  $("tabs").classList.toggle("hidden", v === "propostas" || plantel);
+  $("lista").classList.toggle("hidden", !(inscricoes || ginastas));
   $("ecra-plantel").classList.toggle("hidden", !plantel);
   $("ecra-propostas").classList.toggle("hidden", v !== "propostas");
   if (!inscricoes) {
-    pedidoAtual++; // descarta respostas de listas que ainda estavam a chegar
     painelAtual?.remove();
     painelAtual = null;
     barraAtual?.remove();
     barraAtual = null;
+  }
+  if (!inscricoes && !ginastas) {
+    pedidoAtual++; // descarta respostas de listas que ainda estavam a chegar
     $("lista").replaceChildren();
     limparMensagem();
   }
-  if (!matriz) $("ecra-matriz").replaceChildren();
   if (!plantel) $("ecra-plantel").replaceChildren();
-  if (matriz || plantel) $("foto-aparelho").classList.add("hidden");
-  marcar($("modalidades"), inscricoes ? modalidadeAtiva : matriz ? "MATRIZ" : plantel ? "PLANTEL" : "PROPOSTAS");
+  if (!inscricoes) $("foto-aparelho").classList.add("hidden");
+  marcar($("modalidades"), inscricoes ? modalidadeAtiva : ginastas ? "GINASTAS" : plantel ? "PLANTEL" : "PROPOSTAS");
 }
 
 async function abrirPropostas() {
@@ -2723,6 +2778,9 @@ async function pedirRetirada(i, btn) {
 }
 
 $("fechar").addEventListener("click", () => $("ficha").close());
+$("ficha").addEventListener("close", () => {
+  if (clubeAtivo && (vista === "inscricoes" || vista === "ginastas")) selecionarClube(clubeAtivo);
+});
 
 arrancar();
 </script>
