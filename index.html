@@ -1320,6 +1320,7 @@ async function abrirFicha(i) {
     return;
   }
   g.id = i.ginastas.id;
+  g.clube = i.ginastas.clube;
   g.fotoUrl = null;
   if (g.foto_path) {
     const { data: s } = await sb.storage.from("fotos").createSignedUrl(g.foto_path, 3600);
@@ -1330,12 +1331,67 @@ async function abrirFicha(i) {
   $("ficha").showModal();
 }
 
-function preencherFicha(g, insc, requisitos) {
+const podeEditarGinasta = (g) => ehAdmin() || perfil?.clube === g.clube;
+
+function formularioDados(g, insc, requisitos) {
+  const form = el("form", null, "form-tri");
+  const inNome = el("input");
+  inNome.type = "text";
+  inNome.required = true;
+  inNome.value = g.nome;
+  const selGenero = selectComValor(["Feminino", "Masculino"], g.genero, "Género");
+  const inNasc = el("input");
+  inNasc.type = "date";
+  inNasc.value = g.data_nascimento ?? "";
+  const txtObs = el("textarea");
+  txtObs.rows = 3;
+  txtObs.value = g.observacoes ?? "";
+  const campoObs = campo("Observações", txtObs);
+  campoObs.classList.add("largo");
+  const msg = el("div", null, "msg");
+  const guardar = el("button", "Guardar dados");
+  guardar.type = "submit";
+  const cancelar = el("button", "Cancelar", "secundario");
+  cancelar.type = "button";
+  cancelar.addEventListener("click", () => preencherFicha(g, insc, requisitos));
+  form.append(campo("Nome", inNome), campo("Género", selGenero), campo("Data de nascimento", inNasc), campoObs, msg, guardar, cancelar);
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const nome = inNome.value.trim();
+    if (!nome) {
+      msg.textContent = "Escreva o nome do ginasta.";
+      msg.classList.add("erro");
+      return;
+    }
+    guardar.disabled = true;
+    const { error } = await sb.rpc("atualizar_dados_ginasta", {
+      p_id: g.id,
+      p_nome: nome,
+      p_genero: selGenero.value,
+      p_data_nascimento: inNasc.value || null,
+      p_observacoes: txtObs.value.trim() || null,
+    });
+    guardar.disabled = false;
+    if (error) {
+      msg.textContent = "Não foi possível guardar os dados. Confirme os campos e tente de novo.";
+      msg.classList.add("erro");
+      return;
+    }
+    Object.assign(g, { nome, genero: selGenero.value, data_nascimento: inNasc.value || null, observacoes: txtObs.value.trim() || null });
+    preencherFicha(g, insc, requisitos, "Dados guardados.");
+    selecionarClube(clubeAtivo);
+  });
+  return form;
+}
+
+function preencherFicha(g, insc, requisitos, aviso) {
   $("ficha-nome").textContent = g.nome;
   $("ficha-clube").textContent = `${g.clubes?.nome ?? ""} · ${nomeModalidade(modalidadeAtiva)} · ${insc.escalao}`;
 
   const corpo = $("ficha-corpo");
   corpo.replaceChildren();
+  if (aviso) corpo.append(el("div", aviso, "msg ok"));
 
   if (ehAdmin() && g.confirmado_ano < anoAtual()) {
     const bloco = el("div", null, "nivel-box");
@@ -1386,6 +1442,17 @@ function preencherFicha(g, insc, requisitos) {
     dl.append(el("dt", rotulo), el("dd", valor));
   }
   corpo.append(dl);
+
+  if (podeEditarGinasta(g)) {
+    const bEditar = el("button", "Editar dados", "secundario");
+    bEditar.type = "button";
+    const areaEdicao = el("div");
+    bEditar.addEventListener("click", () => {
+      bEditar.hidden = true;
+      areaEdicao.append(formularioDados(g, insc, requisitos));
+    });
+    corpo.append(bEditar, areaEdicao);
+  }
 
   if (temNiveis()) {
     corpo.append(el("h3", `Elementos de referência · ${insc.escalao}`));
