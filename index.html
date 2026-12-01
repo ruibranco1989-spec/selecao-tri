@@ -122,7 +122,7 @@
     font-size: .88rem;
   }
   header #sair:hover, header #mudar-chave:hover { background: rgba(255, 255, 255, .12); }
-  #dialogo-chave {
+  #dialogo-chave, #dialogo-evento {
     border: 0;
     border-radius: 18px;
     width: min(420px, 92vw);
@@ -130,7 +130,8 @@
     box-shadow: 0 24px 60px rgba(16, 24, 40, .28);
     color: var(--ink);
   }
-  #dialogo-chave::backdrop { background: rgba(15, 26, 40, .5); }
+  #dialogo-chave::backdrop, #dialogo-evento::backdrop { background: rgba(15, 26, 40, .5); }
+  #evento-apagar { margin-right: auto; color: var(--bad); }
   .dialogo-botoes { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
 
   main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 56px; }
@@ -467,7 +468,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 .agenda-dia.selecionado.tem-eventos::after { background: #fff; }
 .agenda-dia:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.agenda-eventos > .secundario { margin: 8px 0 12px; }
+.agenda-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
 .agenda-lista { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
 .agenda-lista li {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--raio-pequeno);
@@ -475,6 +476,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 .agenda-lista .hora { font-size: .82rem; color: var(--muted); font-weight: 600; }
 .agenda-lista .local { font-size: .88rem; color: var(--muted); }
+.agenda-lista li button { justify-self: start; margin-top: 6px; }
 @media (max-width: 960px) {
   .agenda-layout { grid-template-columns: 1fr; }
   .agenda-calendario { order: -1; }
@@ -686,6 +688,31 @@ img.menu-icone { object-fit: contain; }
     <button id="fechar" class="secundario">Fechar</button>
   </div>
   <div id="ficha-corpo" class="ficha-corpo"></div>
+</dialog>
+
+<dialog id="dialogo-evento">
+  <form id="form-evento">
+    <h2 id="evento-titulo" class="titulo-login">Novo evento</h2>
+    <label for="evento-data">Data</label>
+    <input id="evento-data" type="date" required>
+    <label for="evento-hora">Hora</label>
+    <input id="evento-hora" type="time" required>
+    <label for="evento-tipo">Tipo</label>
+    <select id="evento-tipo" required>
+      <option value="Prova">Prova</option>
+      <option value="Encontro">Encontro</option>
+      <option value="Reunião">Reunião</option>
+      <option value="Visita">Visita</option>
+    </select>
+    <label for="evento-local">Local</label>
+    <input id="evento-local" type="text" maxlength="120" required>
+    <div class="dialogo-botoes">
+      <button type="button" id="evento-apagar" class="secundario hidden">Apagar evento</button>
+      <button type="button" id="evento-cancelar" class="secundario">Cancelar</button>
+      <button type="submit" id="evento-guardar">Guardar</button>
+    </div>
+    <div id="evento-msg" class="msg" role="alert"></div>
+  </form>
 </dialog>
 
 <script type="module">
@@ -2361,8 +2388,10 @@ function formularioTreinador(t, codigo) {
 
 // ---------- Agenda: calendário (direita) e lista de eventos (esquerda) ----------
 
-// Eventos: { data: "AAAA-MM-DD", hora: "HH:MM", titulo, local }. Ainda sem origem de dados.
+// Eventos da agenda: { id, data: "AAAA-MM-DD", hora: "HH:MM", tipo, local }. Lidos da base de dados.
 let eventosAgenda = [];
+let agendaEstado = "a-carregar"; // "a-carregar" | "ok" | "erro"
+let eventoEmEdicao = null;          // id do evento aberto no formulário, ou null para um evento novo
 
 const MESES_AGENDA = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const DIAS_SEMANA_AGENDA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -2374,13 +2403,25 @@ const doisDigitos = (n) => String(n).padStart(2, "0");
 const chaveDia = (d) => `${d.getFullYear()}-${doisDigitos(d.getMonth() + 1)}-${doisDigitos(d.getDate())}`;
 const capitalizar = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
-function abrirAgenda() {
+async function abrirAgenda() {
   mostrarVista("agenda");
   if (!agendaMes) {
     const hoje = new Date();
     agendaMes = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
   }
   renderAgenda();
+  await carregarEventosAgenda();
+  renderAgenda();
+}
+
+async function carregarEventosAgenda() {
+  const { data, error } = await sb.from("eventos_agenda").select("id, data, hora, tipo, local").order("data");
+  if (error) {
+    agendaEstado = "erro";
+    return;
+  }
+  eventosAgenda = (data ?? []).map((e) => ({ ...e, hora: e.hora.slice(0, 5) }));
+  agendaEstado = "ok";
 }
 
 function renderAgenda() {
@@ -2408,6 +2449,21 @@ function tituloPeriodoAgenda() {
 function listaAgenda() {
   const secao = el("section", null, "agenda-eventos");
   secao.append(el("h3", "Eventos"), el("p", tituloPeriodoAgenda(), "plantel-subtitulo"));
+  if (agendaEstado === "a-carregar") {
+    secao.append(el("p", "A carregar…", "vazio"));
+    return secao;
+  }
+  if (agendaEstado === "erro") {
+    secao.append(el("p", "Não foi possível carregar a agenda.", "erro"));
+    return secao;
+  }
+  const acoes = el("div", null, "agenda-acoes");
+  if (ehAdmin()) {
+    const novo = el("button", "Novo evento");
+    novo.type = "button";
+    novo.addEventListener("click", () => abrirDialogoEvento());
+    acoes.append(novo);
+  }
   if (agendaDia) {
     const todos = el("button", "Ver o mês inteiro", "secundario");
     todos.type = "button";
@@ -2415,12 +2471,13 @@ function listaAgenda() {
       agendaDia = null;
       renderAgenda();
     });
-    secao.append(todos);
+    acoes.append(todos);
   }
+  if (acoes.children.length) secao.append(acoes);
   const prefixo = `${agendaMes.getFullYear()}-${doisDigitos(agendaMes.getMonth() + 1)}`;
   const eventos = eventosAgenda
     .filter((e) => (agendaDia ? e.data === agendaDia : e.data.startsWith(prefixo)))
-    .sort((a, b) => `${a.data} ${a.hora ?? ""}`.localeCompare(`${b.data} ${b.hora ?? ""}`));
+    .sort((a, b) => `${a.data} ${a.hora}`.localeCompare(`${b.data} ${b.hora}`));
   if (!eventos.length) {
     secao.append(el("p", "Não há eventos para este período.", "vazio"));
     return secao;
@@ -2429,13 +2486,88 @@ function listaAgenda() {
   for (const e of eventos) {
     const [ano, mes, dia] = e.data.split("-");
     const li = el("li");
-    li.append(el("span", [`${dia}/${mes}/${ano}`, e.hora].filter(Boolean).join(" · "), "hora"), el("strong", e.titulo));
+    li.append(el("span", `${dia}/${mes}/${ano} · ${e.hora}`, "hora"), el("strong", e.tipo));
     if (e.local) li.append(el("span", e.local, "local"));
+    if (ehAdmin()) {
+      const editar = el("button", "Editar", "secundario");
+      editar.type = "button";
+      editar.addEventListener("click", () => abrirDialogoEvento(e));
+      li.append(editar);
+    }
     ul.append(li);
   }
   secao.append(ul);
   return secao;
 }
+
+function abrirDialogoEvento(evento = null) {
+  eventoEmEdicao = evento ? evento.id : null;
+  $("evento-titulo").textContent = evento ? "Editar evento" : "Novo evento";
+  $("evento-apagar").classList.toggle("hidden", !evento);
+  $("form-evento").reset();
+  $("evento-data").value = evento ? evento.data : (agendaDia ?? chaveDia(new Date()));
+  if (evento) {
+    $("evento-hora").value = evento.hora;
+    $("evento-tipo").value = evento.tipo;
+    $("evento-local").value = evento.local;
+  }
+  $("evento-msg").textContent = "";
+  $("evento-msg").className = "msg";
+  $("dialogo-evento").showModal();
+}
+
+async function guardarEvento(e) {
+  e.preventDefault();
+  const msg = $("evento-msg");
+  const dados = {
+    data: $("evento-data").value,
+    hora: $("evento-hora").value,
+    tipo: $("evento-tipo").value,
+    local: $("evento-local").value.trim(),
+  };
+  if (!dados.data || !dados.hora || !dados.local) {
+    msg.textContent = "Preencha a data, a hora e o local.";
+    msg.className = "msg erro";
+    return;
+  }
+  const botao = $("evento-guardar");
+  botao.disabled = true;
+  const consulta = eventoEmEdicao
+    ? sb.from("eventos_agenda").update(dados).eq("id", eventoEmEdicao)
+    : sb.from("eventos_agenda").insert(dados);
+  const { error } = await consulta;
+  botao.disabled = false;
+  if (error) {
+    msg.textContent = "Não foi possível guardar o evento.";
+    msg.className = "msg erro";
+    return;
+  }
+  $("dialogo-evento").close();
+  await carregarEventosAgenda();
+  renderAgenda();
+}
+
+async function apagarEvento() {
+  if (!eventoEmEdicao) return;
+  const msg = $("evento-msg");
+  if (!window.confirm("Apagar este evento? Esta ação não pode ser desfeita.")) return;
+  const botao = $("evento-apagar");
+  botao.disabled = true;
+  const { error } = await sb.from("eventos_agenda").delete().eq("id", eventoEmEdicao);
+  botao.disabled = false;
+  if (error) {
+    msg.textContent = "Não foi possível apagar o evento.";
+    msg.className = "msg erro";
+    return;
+  }
+  $("dialogo-evento").close();
+  await carregarEventosAgenda();
+  renderAgenda();
+}
+
+$("evento-apagar").addEventListener("click", apagarEvento);
+$("evento-cancelar").addEventListener("click", () => $("dialogo-evento").close());
+$("form-evento").addEventListener("submit", guardarEvento);
 
 function calendarioAgenda() {
   const caixa = el("section", null, "agenda-calendario");
