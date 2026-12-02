@@ -504,6 +504,16 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .agenda-lista .hora { font-size: .82rem; color: var(--muted); font-weight: 600; }
 .agenda-lista .local { font-size: .88rem; color: var(--muted); }
 .agenda-lista li button { justify-self: start; margin-top: 6px; }
+.convocados { margin-top: 6px; }
+.convocados > summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
+.convocados-lista { display: grid; gap: 6px; margin: 8px 0; }
+.convocado { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.convocado-nome { font-weight: 600; }
+.convocado .local { flex: 1 1 auto; }
+.convocados button { justify-self: auto; margin-top: 0; }
+.convocar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.convocar select { min-width: 0; flex: 1 1 220px; }
+.convocar .msg { flex-basis: 100%; margin: 0; }
 @media (max-width: 960px) {
   .agenda-layout { grid-template-columns: 1fr; }
   .agenda-calendario { order: -1; }
@@ -2449,6 +2459,7 @@ async function carregarEventosAgenda() {
   }
   eventosAgenda = (data ?? []).map((e) => ({ ...e, hora: e.hora.slice(0, 5) }));
   agendaEstado = "ok";
+  await carregarConvocados();
 }
 
 function renderAgenda() {
@@ -2519,12 +2530,134 @@ function listaAgenda() {
       const editar = el("button", "Editar", "secundario");
       editar.type = "button";
       editar.addEventListener("click", () => abrirDialogoEvento(e));
+      editar.classList.add("editar-evento");
       li.append(editar);
     }
+    if (e.tipo === "Encontro") li.append(secaoConvocados(e));
     ul.append(li);
   }
   secao.append(ul);
   return secao;
+}
+
+// Convocados aos encontros: ginastas aceites ou propostos da Seleção Territorial.
+// Quem vê a agenda vê os convocados; só o selecionador convoca e retira.
+const SELECT_CONVOCADOS = "evento_id, inscricao_id, inscricoes!inner(id, modalidade, nivel_proposto, nivel_confirmado, confirmado_em, ginastas!inner(nome, clube))";
+let convocados = new Map();         // id do evento -> [{ inscricaoId, nome, clube, modalidade, estado }]
+let convocadosEstado = "ok";        // "ok" | "erro"
+let inscricoesPorConvocar = [];     // inscrições aceites ou propostas (só o selecionador as usa)
+const convocadosAbertos = new Set(); // eventos cuja lista de convocados está aberta
+const estaConvocavel = (i) => /^(Aceite|Proposto)/.test(estadoSelecao(i).texto);
+
+async function carregarConvocados() {
+  const [resConvocados, resInscricoes] = await Promise.all([
+    sb.from("convocados_agenda").select(SELECT_CONVOCADOS),
+    ehAdmin() ? sb.from("inscricoes").select(SELECT_TODOS) : Promise.resolve({ data: [], error: null }),
+  ]);
+  convocados = new Map();
+  if (resConvocados.error) {
+    convocadosEstado = "erro";
+  } else {
+    convocadosEstado = "ok";
+    for (const r of resConvocados.data ?? []) {
+      const i = r.inscricoes;
+      if (!i) continue;
+      const lista = convocados.get(r.evento_id) ?? [];
+      lista.push({ inscricaoId: r.inscricao_id, nome: i.ginastas.nome, clube: i.ginastas.clube, modalidade: i.modalidade, estado: estadoSelecao(i).texto });
+      convocados.set(r.evento_id, lista);
+    }
+  }
+  inscricoesPorConvocar = resInscricoes.error ? [] : (resInscricoes.data ?? []).filter(estaConvocavel);
+}
+
+async function recarregarConvocados() {
+  await carregarConvocados();
+  renderAgenda();
+}
+
+function secaoConvocados(evento) {
+  const lista = convocados.get(evento.id) ?? [];
+  const bloco = el("details", null, "convocados");
+  bloco.open = convocadosAbertos.has(evento.id);
+  bloco.addEventListener("toggle", () => {
+    if (bloco.open) convocadosAbertos.add(evento.id);
+    else convocadosAbertos.delete(evento.id);
+  });
+  if (convocadosEstado === "erro") {
+    bloco.append(el("summary", "Convocados"), el("p", "Não foi possível carregar os convocados.", "erro"));
+    return bloco;
+  }
+  bloco.append(el("summary", `Convocados (${lista.length})`));
+  if (!lista.length) {
+    bloco.append(el("p", "Ainda não há ginastas convocados.", "vazio"));
+  } else {
+    const linhas = el("div", null, "convocados-lista");
+    for (const c of lista) {
+      const linha = el("div", null, "convocado");
+      linha.append(el("span", c.nome, "convocado-nome"), el("span", `${nomeClube(c.clube)} · ${c.modalidade} · ${c.estado}`, "local"));
+      if (ehAdmin()) {
+        const retirar = el("button", "Retirar", "secundario");
+        retirar.type = "button";
+        retirar.addEventListener("click", () => retirarConvocado(evento.id, c.inscricaoId));
+        linha.append(retirar);
+      }
+      linhas.append(linha);
+    }
+    bloco.append(linhas);
+  }
+  if (ehAdmin()) bloco.append(formularioConvocar(evento.id, lista));
+  return bloco;
+}
+
+function formularioConvocar(eventoId, lista) {
+  const convocadas = new Set(lista.map((c) => c.inscricaoId));
+  const disponiveis = inscricoesPorConvocar.filter((i) => !convocadas.has(i.id));
+  const bloco = el("div", null, "convocar");
+  if (!disponiveis.length) {
+    bloco.append(el("p", "Não há mais ginastas aceites ou propostas para convocar.", "vazio"));
+    return bloco;
+  }
+  const seletor = el("select");
+  seletor.setAttribute("aria-label", "Ginasta a convocar");
+  for (const [rotulo, inicio] of [["Aceites", "Aceite"], ["Propostos", "Proposto"]]) {
+    const daCategoria = disponiveis.filter((i) => estadoSelecao(i).texto.startsWith(inicio));
+    if (!daCategoria.length) continue;
+    const grupo = el("optgroup");
+    grupo.label = rotulo;
+    for (const i of daCategoria) {
+      const opcao = el("option", `${i.ginastas.nome} · ${nomeClube(i.ginastas.clube)} · ${i.modalidade}`);
+      opcao.value = String(i.id);
+      grupo.append(opcao);
+    }
+    seletor.append(grupo);
+  }
+  const botao = el("button", "Convocar", "secundario");
+  botao.type = "button";
+  const msg = el("p", null, "msg");
+  botao.addEventListener("click", async () => {
+    botao.disabled = true;
+    const { error } = await sb.from("convocados_agenda").insert({ evento_id: eventoId, inscricao_id: seletor.value });
+    botao.disabled = false;
+    if (error) {
+      msg.textContent = "Não foi possível convocar esta ginasta.";
+      msg.className = "msg erro";
+      return;
+    }
+    convocadosAbertos.add(eventoId);
+    await recarregarConvocados();
+  });
+  bloco.append(seletor, botao, msg);
+  return bloco;
+}
+
+async function retirarConvocado(eventoId, inscricaoId) {
+  const { error } = await sb.from("convocados_agenda").delete().eq("evento_id", eventoId).eq("inscricao_id", inscricaoId);
+  if (error) {
+    mensagem("Não foi possível retirar a ginasta da convocatória.");
+    return;
+  }
+  convocadosAbertos.add(eventoId);
+  await recarregarConvocados();
 }
 
 function abrirDialogoEvento(evento = null) {
