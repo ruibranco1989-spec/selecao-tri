@@ -451,15 +451,21 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .morada-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
 .morada-form input { flex: 1 1 280px; min-width: 0; }
 .morada-form .msg { flex-basis: 100%; margin: 0; }
-.clubes-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: 28px; align-items: start; }
+.clubes-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); gap: 28px; align-items: start; }
 .mapa-clubes-caixa { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--raio); box-shadow: var(--sombra); padding: 16px; }
 .mapa-clubes-caixa h3 { margin: 0 0 10px; }
 .mapa-clubes { display: block; width: 100%; height: auto; background: #fff; }
 .mapa-concelho-area { fill: #fff; stroke: #000; stroke-width: 2.5px; stroke-linejoin: round; }
 .mapa-concelho-clube { fill: #f8c830; stroke: #000; stroke-width: 2.5px; stroke-linejoin: round; }
-.mapa-concelho { font: 700 24px Arial, sans-serif; fill: #000; stroke: #fff; stroke-width: 5px; paint-order: stroke; }
 .mapa-clube-ponto { fill: #1f2937; stroke: #fff; stroke-width: 5px; }
 .mapa-clube-codigo { font: 700 38px Arial, sans-serif; fill: #111; stroke: #fff; stroke-width: 10px; paint-order: stroke; }
+.mapa-clubes-area { position: relative; }
+.mapa-clube { cursor: default; outline: none; }
+.mapa-clube:focus-visible .mapa-clube-ponto { stroke: #111; }
+.mapa-info { position: absolute; display: none; z-index: 2; pointer-events: none; background: #fff; color: #111; border: 1px solid #111; border-radius: 8px; box-shadow: var(--sombra); padding: 8px 10px; font: 14px/1.4 Arial, sans-serif; white-space: nowrap; }
+.mapa-info.aberta { display: block; }
+.mapa-info strong { display: block; margin-bottom: 2px; }
+.mapa-info span { display: block; }
 .mapa-clubes-sem { font-size: .88rem; color: var(--muted); margin: 0; }
 @media (max-width: 900px) {
   .clubes-layout { grid-template-columns: 1fr; }
@@ -2717,7 +2723,9 @@ async function renderVisaoClubes() {
   }
   const caixa = el("div", null, "tabela-caixa");
   caixa.append(tabelaEl);
-  const comGinastas = clubes.filter((c) => { const n = contagem.get(c.codigo); return n.tri + n.dmt > 0; });
+  const comGinastas = clubes
+    .filter((c) => { const n = contagem.get(c.codigo); return n.tri + n.dmt > 0; })
+    .map((c) => ({ ...c, tri: contagem.get(c.codigo).tri, dmt: contagem.get(c.codigo).dmt }));
   // Tabela à esquerda e mapa à direita (empilhados em ecrãs estreitos).
   const layout = el("div", null, "clubes-layout");
   layout.append(caixa, mapaClubes(comGinastas));
@@ -2861,7 +2869,8 @@ function concelhoDoPonto(x, y) {
   return melhor;
 }
 
-// Mapa do distrito de Leiria com os clubes que têm ginastas na Seleção Territorial.
+// Mapa do distrito de Leiria com os clubes da Seleção Territorial.
+// Ao passar o rato, tocar ou focar numa sigla, abre uma janela com o concelho e as ginastas de TRI e DMT.
 function mapaClubes(comGinastas) {
   const caixa = el("section", null, "mapa-clubes-caixa");
   caixa.append(el("h3", "Clubes com ginastas na Seleção Territorial"));
@@ -2889,7 +2898,7 @@ function mapaClubes(comGinastas) {
   const svg = elementoSvg("svg", { viewBox: `${vx} ${vy} ${vw} ${vh}`, role: "img", "aria-label": titulo, class: "mapa-clubes" });
   svg.append(elementoSvg("title", {}, titulo));
 
-  // Concelhos: a vermelho os que têm clubes da Seleção Territorial.
+  // Concelhos: a amarelo os que têm clubes da Seleção Territorial.
   const comClubes = new Set(comPosicao.map((p) => concelhoDoPonto(p.x, p.y)));
   const areas = elementoSvg("g");
   MAPA_LEIRIA.concelhos.forEach((c, i) => {
@@ -2898,23 +2907,29 @@ function mapaClubes(comGinastas) {
   });
   svg.append(areas);
 
-  // Rótulos: primeiro os pinos e os códigos dos clubes; depois os nomes dos concelhos,
-  // só onde cabem sem sobrepor outro rótulo.
+  // Pinos com a sigla do clube (os nomes dos concelhos ficam na janela de cada clube).
   const RAIO = 16;
-  const TAM_CONCELHO = 24;
   const TAM_CODIGO = 38;
   const ocupados = [];
   const sobrepoe = (a) => ocupados.some((b) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1);
   const caixaTexto = (x, y, larguraTexto, tamanho, ancora) => {
-    const x1 = ancora === "end" ? x - larguraTexto : ancora === "middle" ? x - larguraTexto / 2 : x;
+    const x1 = ancora === "end" ? x - larguraTexto : x;
     return { x1, x2: x1 + larguraTexto, y1: y - tamanho * 0.8, y2: y + tamanho * 0.25 };
   };
-
   for (const { x, y } of comPosicao) ocupados.push({ x1: x - RAIO, x2: x + RAIO, y1: y - RAIO, y2: y + RAIO });
-  const clubes = elementoSvg("g");
+
+  const janelas = [];
+  const abrir = (janela) => {
+    janelas.forEach((j) => j.classList.remove("aberta"));
+    janela.classList.add("aberta");
+  };
+  const fechar = (janela) => janela.classList.remove("aberta");
+  const ginastas = (n) => `${n} ${n === 1 ? "ginasta" : "ginastas"}`;
+
+  const siglas = elementoSvg("g");
   for (const { clube, x, y } of comPosicao) {
-    const grupo = elementoSvg("g", { class: "mapa-clube" });
-    grupo.append(elementoSvg("title", {}, clube.nome));
+    const idJanela = `mapa-info-${clube.codigo}`;
+    const grupo = elementoSvg("g", { class: "mapa-clube", tabindex: "0", "aria-describedby": idJanela });
     grupo.append(elementoSvg("circle", { cx: x, cy: y, r: RAIO, class: "mapa-clube-ponto" }));
     const base = y + TAM_CODIGO * 0.35;
     const larguraCodigo = clube.codigo.length * TAM_CODIGO * 0.7;
@@ -2925,40 +2940,48 @@ function mapaClubes(comGinastas) {
     const escolha = [preferida, outra].find((o) => !sobrepoe(caixaTexto(o.tx, base, larguraCodigo, TAM_CODIGO, o.ancora))) ?? preferida;
     ocupados.push(caixaTexto(escolha.tx, base, larguraCodigo, TAM_CODIGO, escolha.ancora));
     grupo.append(elementoSvg("text", { x: escolha.tx, y: base, "text-anchor": escolha.ancora, class: "mapa-clube-codigo" }, clube.codigo));
-    clubes.append(grupo);
-  }
+    siglas.append(grupo);
 
-  const nomes = elementoSvg("g");
-  // Para cada nome, tenta a posição do rótulo e, se estiver tapada por um clube, pequenos deslocamentos.
-  const DESLOCAMENTOS = [[0, 0], [0, -38], [0, 38], [-50, 0], [50, 0]];
-  for (const c of MAPA_LEIRIA.concelhos) {
-    const larguraNome = c.nome.length * TAM_CONCELHO * 0.6;
-    let escolhido = null;
-    for (const [dx, dy] of DESLOCAMENTOS) {
-      const x = c.rotulo[0] + dx;
-      const y = c.rotulo[1] + dy;
-      // Nome junto à margem: alinha-se para dentro do mapa, para não sair do enquadramento.
-      let ancora = "middle";
-      let tx = x;
-      if (x + larguraNome / 2 > vx + vw - 4) {
-        ancora = "end";
-        tx = vx + vw - 4;
-      } else if (x - larguraNome / 2 < vx + 4) {
-        ancora = "start";
-        tx = vx + 4;
-      }
-      const caixa = caixaTexto(tx, y, larguraNome, TAM_CONCELHO, ancora);
-      if (!sobrepoe(caixa)) {
-        escolhido = { tx, y, ancora, caixa };
-        break;
-      }
-    }
-    if (!escolhido) continue;
-    ocupados.push(escolhido.caixa);
-    nomes.append(elementoSvg("text", { x: escolhido.tx, y: escolhido.y, "text-anchor": escolhido.ancora, class: "mapa-concelho" }, c.nome));
+    // Janela do clube: concelho onde fica e número de ginastas de TRI e DMT na Seleção Territorial.
+    const concelho = MAPA_LEIRIA.concelhos[concelhoDoPonto(x, y)].nome;
+    const janela = el("div", null, "mapa-info");
+    janela.id = idJanela;
+    janela.setAttribute("role", "tooltip");
+    janela.append(
+      el("strong", clube.nome),
+      el("span", `Concelho: ${concelho}`),
+      el("span", `DMT: ${ginastas(clube.dmt)}`),
+      el("span", `TRI: ${ginastas(clube.tri)}`),
+    );
+    // Posição junto ao pino (em percentagem do mapa), ajustada para a janela ficar dentro do mapa.
+    const fx = (x - vx) / vw;
+    const fy = (y - vy) / vh;
+    const horizontal = fx < 0.3 ? "-12px" : fx > 0.7 ? "calc(-100% + 12px)" : "-50%";
+    const vertical = fy < 0.3 ? "26px" : "calc(-100% - 26px)";
+    janela.style.left = `${fx * 100}%`;
+    janela.style.top = `${fy * 100}%`;
+    janela.style.transform = `translate(${horizontal}, ${vertical})`;
+    janelas.push(janela);
+
+    grupo.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") abrir(janela); });
+    grupo.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") fechar(janela); });
+    grupo.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse") return;
+      if (janela.classList.contains("aberta")) fechar(janela);
+      else abrir(janela);
+    });
+    grupo.addEventListener("focus", () => abrir(janela));
+    grupo.addEventListener("blur", () => fechar(janela));
   }
-  svg.append(nomes, clubes);
-  caixa.append(svg);
+  svg.append(siglas);
+
+  const area = el("div", null, "mapa-clubes-area");
+  area.append(svg, ...janelas);
+  caixa.append(area);
+  // Tocar fora de um pino fecha a janela aberta (telemóveis e tablets).
+  caixa.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest?.(".mapa-clube")) janelas.forEach((j) => fechar(j));
+  });
 
   if (semPosicao.length) {
     caixa.append(el("p", `Sem localização no mapa: ${semPosicao.map((c) => c.nome).join(", ")}. Falta a morada de cada um.`, "mapa-clubes-sem"));
