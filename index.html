@@ -457,7 +457,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mapa-clubes { display: block; width: 100%; height: auto; background: #fff; }
 .mapa-concelho-area { fill: #fff; stroke: #000; stroke-width: 2.5px; stroke-linejoin: round; }
 .mapa-concelho-clube { fill: #f8c830; stroke: #000; stroke-width: 2.5px; stroke-linejoin: round; }
-.mapa-concelho { font: 700 30px Arial, sans-serif; fill: #000; stroke: #fff; stroke-width: 7px; paint-order: stroke; }
+.mapa-concelho { font: 700 24px Arial, sans-serif; fill: #000; stroke: #fff; stroke-width: 5px; paint-order: stroke; }
 .mapa-clube-ponto { fill: #1f2937; stroke: #fff; stroke-width: 5px; }
 .mapa-clube-codigo { font: 700 38px Arial, sans-serif; fill: #111; stroke: #fff; stroke-width: 10px; paint-order: stroke; }
 .mapa-clubes-sem { font-size: .88rem; color: var(--muted); margin: 0; }
@@ -2901,7 +2901,7 @@ function mapaClubes(comGinastas) {
   // Rótulos: primeiro os pinos e os códigos dos clubes; depois os nomes dos concelhos,
   // só onde cabem sem sobrepor outro rótulo.
   const RAIO = 16;
-  const TAM_CONCELHO = 30;
+  const TAM_CONCELHO = 24;
   const TAM_CODIGO = 38;
   const ocupados = [];
   const sobrepoe = (a) => ocupados.some((b) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1);
