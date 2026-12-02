@@ -452,7 +452,12 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .morada-form input { flex: 1 1 280px; min-width: 0; }
 .morada-form .msg { flex-basis: 100%; margin: 0; }
 .mapa-clubes-caixa { margin: 0 0 22px; }
-.mapa-clubes { height: 340px; border: 1px solid var(--line); border-radius: var(--raio); overflow: hidden; margin: 10px 0 8px; }
+.mapa-clubes { display: block; width: 100%; max-width: 680px; height: auto; margin: 10px 0 8px; background: #fff; border: 1px solid var(--line); border-radius: var(--raio); }
+.mapa-vizinho { fill: #f4f1ea; stroke: #9b9588; stroke-width: 2.5px; stroke-linejoin: round; }
+.mapa-distrito { fill: #f5a03b; stroke: #2b2b2b; stroke-width: 4px; stroke-linejoin: round; }
+.mapa-concelho { font: 500 38px Arial, sans-serif; fill: #3d2a18; }
+.mapa-clube-ponto { fill: #d81b60; stroke: #fff; stroke-width: 5px; }
+.mapa-clube-codigo { font: 700 50px Arial, sans-serif; fill: #1f1f1f; stroke: #fff; stroke-width: 12px; paint-order: stroke; }
 .mapa-clubes-sem { font-size: .88rem; color: var(--muted); margin: 0; }
 
 /* ===== Agenda ===== */
@@ -629,8 +634,6 @@ img.menu-icone { object-fit: contain; }
   .tabela-ginastas td:first-child { width: 1%; }
 }
 </style>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body>
 
@@ -2785,36 +2788,102 @@ async function localizarMorada(texto) {
   }
 }
 
-// Mapa do distrito de Leiria com os clubes que têm ginastas na Seleção Territorial.
-const DISTRITO_LEIRIA = { centro: [39.75, -8.8], zoom: 9 };
-let mapaAtual = null;
+// Mapa do distrito de Leiria em SVG: contorno oficial dos distritos (Highcharts, EPSG:5018),
+// projeção afim lat/lon → SVG calibrada com as localidades do distrito. Sem tiles nem bibliotecas externas.
+const MAPA_LEIRIA = {
+  largura: 2180.0, altura: 1880.0,
+  projecao: { x: [1615.853436548, 12.666654629, 14742.0373], y: [9.783545363, -2091.850049005, 83957.4788] },
+  distrito: "M125.0 1687.0L97.0 1595.0L40.0 1533.0L46.0 1507.0L119.0 1529.0L240.0 1451.0L303.0 1422.0L340.0 1452.0L359.0 1433.0L321.0 1379.0L398.0 1272.0L475.0 1223.0L550.0 1092.0L551.0 1016.0L571.0 960.0L582.0 881.0L713.0 542.0L862.0 116.0L950.0 161.0L1002.0 172.0L1077.0 138.0L1224.0 159.0L1302.0 226.0L1332.0 216.0L1357.0 174.0L1401.0 160.0L1423.0 177.0L1438.0 292.0L1452.0 311.0L1493.0 265.0L1588.0 194.0L1650.0 198.0L1693.0 310.0L1662.0 357.0L1752.0 336.0L1808.0 272.0L1851.0 281.0L1878.0 252.0L1842.0 187.0L1867.0 148.0L1936.0 86.0L1984.0 105.0L2033.0 40.0L2080.0 90.0L2073.0 185.0L2140.0 293.0L2107.0 337.0L2110.0 385.0L2079.0 447.0L2020.0 482.0L1983.0 525.0L1895.0 545.0L1855.0 616.0L1864.0 649.0L1783.0 648.0L1791.0 704.0L1752.0 704.0L1599.0 758.0L1555.0 559.0L1471.0 592.0L1392.0 649.0L1343.0 668.0L1314.0 659.0L1240.0 692.0L1222.0 723.0L1230.0 818.0L1267.0 856.0L1255.0 921.0L1191.0 967.0L1208.0 1071.0L1227.0 1127.0L1174.0 1197.0L1120.0 1194.0L1127.0 1262.0L1098.0 1305.0L1019.0 1296.0L913.0 1304.0L843.0 1345.0L791.0 1452.0L730.0 1489.0L687.0 1574.0L700.0 1680.0L582.0 1652.0L519.0 1709.0L481.0 1774.0L413.0 1840.0L388.0 1814.0L352.0 1687.0L327.0 1646.0L286.0 1638.0L203.0 1686.0L125.0 1687.0Z",
+  vizinhos: {
+    LI: "M592.0 2654.0L551.0 2680.0L581.0 2613.0L624.0 2575.0L592.0 2654.0ZM677.0 2595.0L654.0 2604.0L639.0 2588.0L662.0 2551.0L677.0 2595.0ZM806.0 2771.0L792.0 2770.0L774.0 2775.0L730.0 2650.0L742.0 2618.0L704.0 2620.0L687.0 2586.0L664.0 2486.0L735.0 2339.0L778.0 2274.0L835.0 2231.0L937.0 2218.0L1028.0 2160.0L983.0 2225.0L923.0 2242.0L945.0 2274.0L872.0 2399.0L815.0 2552.0L754.0 2639.0L753.0 2664.0L794.0 2723.0L806.0 2771.0ZM1026.0 2136.0L952.0 2189.0L812.0 2203.0L678.0 2393.0L586.0 2573.0L535.0 2631.0L506.0 2693.0L518.0 2852.0L495.0 2901.0L411.0 2926.0L318.0 2942.0L211.0 2930.0L150.0 2989.0L87.0 2948.0L-25.0 2909.0L-94.0 2918.0L-127.0 2907.0L-114.0 2829.0L-134.0 2738.0L-124.0 2673.0L-63.0 2609.0L-7.0 2440.0L-10.0 2314.0L-27.0 2235.0L-3.0 2133.0L62.0 2017.0L117.0 1886.0L136.0 1741.0L125.0 1687.0L203.0 1686.0L286.0 1638.0L327.0 1646.0L352.0 1687.0L388.0 1814.0L413.0 1840.0L481.0 1774.0L519.0 1709.0L582.0 1652.0L700.0 1680.0L716.0 1761.0L828.0 1794.0L894.0 1775.0L906.0 1806.0L987.0 1887.0L938.0 1915.0L890.0 1912.0L847.0 1935.0L898.0 2014.0L989.0 2080.0L1026.0 2136.0Z",
+    SA: "M2631.0 1146.0L2539.0 1223.0L2514.0 1198.0L2418.0 1154.0L2367.0 1189.0L2333.0 1240.0L2299.0 1331.0L2388.0 1417.0L2398.0 1444.0L2366.0 1495.0L2277.0 1559.0L2241.0 1639.0L2177.0 1715.0L2122.0 1715.0L2085.0 1740.0L2068.0 1784.0L1932.0 1905.0L1842.0 1969.0L1773.0 2067.0L1772.0 2101.0L1842.0 2145.0L1901.0 2267.0L1995.0 2310.0L1941.0 2347.0L1916.0 2454.0L1892.0 2492.0L1920.0 2527.0L2039.0 2591.0L2030.0 2643.0L2106.0 2727.0L2069.0 2784.0L1986.0 2695.0L1908.0 2667.0L1850.0 2610.0L1764.0 2632.0L1704.0 2620.0L1682.0 2661.0L1624.0 2671.0L1574.0 2718.0L1501.0 2732.0L1422.0 2798.0L1346.0 2786.0L1328.0 2763.0L1331.0 2669.0L1264.0 2696.0L1167.0 2655.0L1119.0 2749.0L1094.0 2824.0L1069.0 2856.0L1031.0 2864.0L938.0 2817.0L860.0 2847.0L812.0 2829.0L806.0 2771.0L794.0 2723.0L753.0 2664.0L754.0 2639.0L815.0 2552.0L872.0 2399.0L945.0 2274.0L923.0 2242.0L983.0 2225.0L1028.0 2160.0L1069.0 2104.0L1026.0 2136.0L989.0 2080.0L898.0 2014.0L847.0 1935.0L890.0 1912.0L938.0 1915.0L987.0 1887.0L906.0 1806.0L894.0 1775.0L828.0 1794.0L716.0 1761.0L700.0 1680.0L687.0 1574.0L730.0 1489.0L791.0 1452.0L843.0 1345.0L913.0 1304.0L1019.0 1296.0L1098.0 1305.0L1127.0 1262.0L1120.0 1194.0L1174.0 1197.0L1227.0 1127.0L1208.0 1071.0L1191.0 967.0L1255.0 921.0L1267.0 856.0L1230.0 818.0L1222.0 723.0L1240.0 692.0L1314.0 659.0L1343.0 668.0L1392.0 649.0L1471.0 592.0L1555.0 559.0L1599.0 758.0L1752.0 704.0L1791.0 704.0L1783.0 648.0L1864.0 649.0L1873.0 681.0L1929.0 706.0L1947.0 739.0L1937.0 818.0L1944.0 932.0L1959.0 960.0L2048.0 995.0L2089.0 1023.0L2180.0 1019.0L2215.0 1006.0L2200.0 926.0L2220.0 878.0L2239.0 771.0L2280.0 750.0L2371.0 769.0L2388.0 806.0L2395.0 918.0L2476.0 943.0L2530.0 981.0L2598.0 1073.0L2631.0 1146.0Z",
+    CB: "M2631.0 1146.0L2598.0 1073.0L2530.0 981.0L2476.0 943.0L2395.0 918.0L2388.0 806.0L2371.0 769.0L2280.0 750.0L2239.0 771.0L2220.0 878.0L2200.0 926.0L2215.0 1006.0L2180.0 1019.0L2089.0 1023.0L2048.0 995.0L1959.0 960.0L1944.0 932.0L1937.0 818.0L1947.0 739.0L1929.0 706.0L1873.0 681.0L1855.0 616.0L1895.0 545.0L1983.0 525.0L2020.0 482.0L2079.0 447.0L2110.0 385.0L2199.0 311.0L2262.0 302.0L2272.0 271.0L2335.0 249.0L2363.0 258.0L2403.0 213.0L2447.0 210.0L2482.0 122.0L2563.0 98.0L2623.0 134.0L2625.0 57.0L2641.0 40.0L2685.0 57.0L2731.0 21.0L2728.0 -50.0L2640.0 -128.0L2623.0 -168.0L2662.0 -266.0L2739.0 -292.0L2800.0 -337.0L2884.0 -382.0L2950.0 -466.0L2990.0 -450.0L3044.0 -462.0L3070.0 -490.0L3106.0 -571.0L3186.0 -649.0L3249.0 -597.0L3287.0 -586.0L3356.0 -603.0L3390.0 -643.0L3478.0 -644.0L3465.0 -520.0L3446.0 -464.0L3404.0 -411.0L3402.0 -383.0L3520.0 -346.0L3592.0 -373.0L3669.0 -374.0L3700.0 -394.0L3737.0 -457.0L3794.0 -389.0L3919.0 -389.0L4008.0 -326.0L3988.0 -322.0L3877.0 -243.0L3848.0 -170.0L3875.0 -68.0L3894.0 -40.0L3956.0 -29.0L3991.0 -8.0L4049.0 71.0L4116.0 187.0L4089.0 233.0L4070.0 349.0L4050.0 369.0L4048.0 476.0L4003.0 557.0L3951.0 582.0L3927.0 622.0L3940.0 681.0L3908.0 755.0L3914.0 804.0L3873.0 859.0L3635.0 892.0L3585.0 890.0L3550.0 869.0L3458.0 876.0L3379.0 901.0L3030.0 887.0L3032.0 892.0L2956.0 917.0L2899.0 966.0L2807.0 945.0L2781.0 965.0L2735.0 1047.0L2704.0 1059.0L2631.0 1146.0Z",
+    CO: "M2662.0 -266.0L2623.0 -168.0L2640.0 -128.0L2728.0 -50.0L2731.0 21.0L2685.0 57.0L2641.0 40.0L2625.0 57.0L2623.0 134.0L2563.0 98.0L2482.0 122.0L2447.0 210.0L2403.0 213.0L2363.0 258.0L2335.0 249.0L2272.0 271.0L2262.0 302.0L2199.0 311.0L2110.0 385.0L2107.0 337.0L2140.0 293.0L2073.0 185.0L2080.0 90.0L2033.0 40.0L1984.0 105.0L1936.0 86.0L1867.0 148.0L1842.0 187.0L1878.0 252.0L1851.0 281.0L1808.0 272.0L1752.0 336.0L1662.0 357.0L1693.0 310.0L1650.0 198.0L1588.0 194.0L1493.0 265.0L1452.0 311.0L1438.0 292.0L1423.0 177.0L1401.0 160.0L1357.0 174.0L1332.0 216.0L1302.0 226.0L1224.0 159.0L1077.0 138.0L1002.0 172.0L950.0 161.0L862.0 116.0L919.0 -46.0L943.0 -76.0L988.0 -35.0L1052.0 -32.0L1032.0 -57.0L984.0 -43.0L951.0 -92.0L966.0 -92.0L1028.0 -61.0L1003.0 -91.0L902.0 -112.0L858.0 -161.0L856.0 -205.0L926.0 -361.0L1036.0 -776.0L1054.0 -878.0L1233.0 -692.0L1286.0 -685.0L1304.0 -741.0L1339.0 -794.0L1401.0 -752.0L1390.0 -701.0L1397.0 -642.0L1421.0 -624.0L1505.0 -660.0L1534.0 -568.0L1524.0 -525.0L1479.0 -456.0L1487.0 -389.0L1580.0 -378.0L1673.0 -500.0L1719.0 -500.0L1752.0 -559.0L1835.0 -524.0L1945.0 -451.0L1966.0 -491.0L2033.0 -504.0L2126.0 -489.0L2248.0 -578.0L2334.0 -615.0L2433.0 -680.0L2471.0 -740.0L2559.0 -813.0L2592.0 -822.0L2630.0 -737.0L2572.0 -667.0L2625.0 -631.0L2646.0 -528.0L2681.0 -466.0L2620.0 -402.0L2594.0 -328.0L2638.0 -303.0L2662.0 -266.0Z",
+    PA: "M3032.0 892.0L3098.0 1067.0L3204.0 1183.0L3259.0 1211.0L3288.0 1274.0L3348.0 1311.0L3416.0 1328.0L3428.0 1349.0L3421.0 1442.0L3400.0 1501.0L3409.0 1592.0L3534.0 1739.0L3510.0 1821.0L3546.0 1896.0L3671.0 1947.0L3691.0 1986.0L3673.0 2066.0L3739.0 2099.0L3797.0 2067.0L3883.0 2073.0L3947.0 2123.0L3981.0 2201.0L3970.0 2237.0L3992.0 2271.0L3914.0 2420.0L3843.0 2501.0L3866.0 2542.0L3861.0 2604.0L3782.0 2664.0L3706.0 2681.0L3660.0 2741.0L3585.0 2794.0L3577.0 2749.0L3601.0 2711.0L3596.0 2654.0L3556.0 2632.0L3478.0 2651.0L3411.0 2716.0L3350.0 2722.0L3310.0 2694.0L3277.0 2638.0L3286.0 2606.0L3262.0 2572.0L3244.0 2504.0L3209.0 2471.0L3199.0 2400.0L3162.0 2354.0L3097.0 2328.0L3053.0 2324.0L3064.0 2380.0L2966.0 2416.0L2917.0 2475.0L2811.0 2473.0L2759.0 2454.0L2717.0 2503.0L2665.0 2522.0L2581.0 2520.0L2535.0 2488.0L2461.0 2388.0L2407.0 2380.0L2346.0 2428.0L2287.0 2421.0L2282.0 2349.0L2221.0 2299.0L2177.0 2311.0L2166.0 2355.0L2138.0 2318.0L2149.0 2266.0L2079.0 2259.0L1995.0 2310.0L1901.0 2267.0L1842.0 2145.0L1772.0 2101.0L1773.0 2067.0L1842.0 1969.0L1932.0 1905.0L2068.0 1784.0L2085.0 1740.0L2122.0 1715.0L2177.0 1715.0L2241.0 1639.0L2277.0 1559.0L2366.0 1495.0L2398.0 1444.0L2388.0 1417.0L2299.0 1331.0L2333.0 1240.0L2367.0 1189.0L2418.0 1154.0L2514.0 1198.0L2539.0 1223.0L2631.0 1146.0L2704.0 1059.0L2735.0 1047.0L2781.0 965.0L2807.0 945.0L2899.0 966.0L2956.0 917.0L3032.0 892.0Z",
+  },
+  concelhos: [
+    { nome: "Alcobaça", lat: 39.5486, lon: -8.9785 },
+    { nome: "Alvaiázere", lat: 39.801, lon: -8.3985 },
+    { nome: "Ansião", lat: 39.9505, lon: -8.415 },
+    { nome: "Batalha", lat: 39.6563, lon: -8.8237 },
+    { nome: "Bombarral", lat: 39.26, lon: -9.1467 },
+    { nome: "Caldas da Rainha", lat: 39.4037, lon: -9.1365 },
+    { nome: "Castanheira de Pera", lat: 40.0228, lon: -8.23 },
+    { nome: "Figueiró dos Vinhos", lat: 39.9126, lon: -8.3365 },
+    { nome: "Leiria", lat: 39.7436, lon: -8.8071 },
+    { nome: "Marinha Grande", lat: 39.75, lon: -8.9333 },
+    { nome: "Nazaré", lat: 39.6011, lon: -9.071 },
+    { nome: "Óbidos", lat: 39.3607, lon: -9.1573 },
+    { nome: "Peniche", lat: 39.3558, lon: -9.3811 },
+    { nome: "Pedrógão Grande", lat: 39.9151, lon: -8.1373 },
+    { nome: "Pombal", lat: 39.918, lon: -8.6303 },
+    { nome: "Porto de Mós", lat: 39.5916, lon: -8.7983 },
+  ],
+};
 
+// Converte latitude e longitude para as coordenadas do SVG do mapa.
+function posicaoNoMapa(lat, lon) {
+  const [ax, bx, cx] = MAPA_LEIRIA.projecao.x;
+  const [ay, by, cy] = MAPA_LEIRIA.projecao.y;
+  return [ax * lon + bx * lat + cx, ay * lon + by * lat + cy];
+}
+
+function elementoSvg(tag, atributos = {}, texto = null) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [nome, valor] of Object.entries(atributos)) e.setAttribute(nome, String(valor));
+  if (texto !== null) e.textContent = texto;
+  return e;
+}
+
+// Mapa do distrito de Leiria com os clubes que têm ginastas na Seleção Territorial.
 function mapaClubes(comGinastas) {
   const caixa = el("section", null, "mapa-clubes-caixa");
   caixa.append(el("h3", "Clubes com ginastas na Seleção Territorial"));
-  const mapaEl = el("div", null, "mapa-clubes");
-  mapaEl.setAttribute("role", "region");
-  mapaEl.setAttribute("aria-label", "Mapa do distrito de Leiria com os clubes da Seleção Territorial");
-  caixa.append(mapaEl);
-  const comPosicao = comGinastas.filter((c) => c.latitude != null && c.longitude != null);
-  const semPosicao = comGinastas.filter((c) => c.latitude == null || c.longitude == null);
-  if (!window.L) {
-    caixa.append(el("p", "Não foi possível carregar o mapa.", "mapa-clubes-sem"));
-  } else {
-    // Cada renderização cria um mapa novo: remove o anterior para não acumular listeners.
-    mapaAtual?.remove();
-    const mapa = L.map(mapaEl).setView(DISTRITO_LEIRIA.centro, DISTRITO_LEIRIA.zoom);
-    mapaAtual = mapa;
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; OpenStreetMap" }).addTo(mapa);
-    const marcadores = comPosicao.map((c) => {
-      const marcador = L.marker([c.latitude, c.longitude]).addTo(mapa);
-      const conteudo = el("div");
-      conteudo.append(el("strong", c.nome), el("div", c.morada ?? "", "sub"));
-      marcador.bindPopup(conteudo);
-      return marcador;
-    });
-    if (marcadores.length) mapa.fitBounds(L.featureGroup(marcadores).getBounds().pad(0.3), { maxZoom: 12 });
+  const { largura, altura } = MAPA_LEIRIA;
+
+  const comPosicao = [];
+  const semPosicao = [];
+  for (const c of comGinastas) {
+    if (c.latitude == null || c.longitude == null) {
+      semPosicao.push(c);
+      continue;
+    }
+    const [x, y] = posicaoNoMapa(c.latitude, c.longitude);
+    if (x < 0 || y < 0 || x > largura || y > altura) semPosicao.push(c);
+    else comPosicao.push({ clube: c, x, y });
   }
+
+  const titulo = "Mapa do distrito de Leiria com os clubes da Seleção Territorial";
+  const svg = elementoSvg("svg", { viewBox: `0 0 ${largura} ${altura}`, role: "img", "aria-label": titulo, class: "mapa-clubes" });
+  svg.append(elementoSvg("title", {}, titulo));
+
+  const contorno = elementoSvg("g");
+  for (const d of Object.values(MAPA_LEIRIA.vizinhos)) contorno.append(elementoSvg("path", { d, class: "mapa-vizinho" }));
+  contorno.append(elementoSvg("path", { d: MAPA_LEIRIA.distrito, class: "mapa-distrito" }));
+  svg.append(contorno);
+
+  // Nome do concelho escondido quando há um clube no mesmo sítio (o código do clube fica por cima).
+  const concelhos = elementoSvg("g");
+  for (const c of MAPA_LEIRIA.concelhos) {
+    const [x, y] = posicaoNoMapa(c.lat, c.lon);
+    if (comPosicao.some((p) => Math.hypot(p.x - x, p.y - y) < 60)) continue;
+    const ancora = x > largura * 0.8 ? "end" : x < largura * 0.15 ? "start" : "middle";
+    concelhos.append(elementoSvg("text", { x, y, "text-anchor": ancora, class: "mapa-concelho" }, c.nome));
+  }
+  svg.append(concelhos);
+
+  const clubes = elementoSvg("g");
+  for (const { clube, x, y } of comPosicao) {
+    const grupo = elementoSvg("g", { class: "mapa-clube" });
+    grupo.append(elementoSvg("title", {}, clube.nome));
+    grupo.append(elementoSvg("circle", { cx: x, cy: y, r: 16, class: "mapa-clube-ponto" }));
+    const esquerda = x > largura * 0.7;
+    grupo.append(elementoSvg("text", { x: esquerda ? x - 20 : x + 20, y: y + 18, "text-anchor": esquerda ? "end" : "start", class: "mapa-clube-codigo" }, clube.codigo));
+    clubes.append(grupo);
+  }
+  svg.append(clubes);
+  caixa.append(svg);
+
   if (semPosicao.length) {
     caixa.append(el("p", `Sem localização no mapa: ${semPosicao.map((c) => c.nome).join(", ")}. Falta a morada de cada um.`, "mapa-clubes-sem"));
   }
