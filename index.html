@@ -2533,14 +2533,14 @@ function listaAgenda() {
       editar.classList.add("editar-evento");
       li.append(editar);
     }
-    if (e.tipo === "Encontro") li.append(secaoConvocados(e));
+    if (e.tipo === "Encontro" || e.tipo === "Prova") li.append(secaoConvocados(e));
     ul.append(li);
   }
   secao.append(ul);
   return secao;
 }
 
-// Convocados aos encontros: ginastas aceites ou propostos da Seleção Territorial.
+// Convocados aos encontros e às provas: ginastas aceites ou propostos da Seleção Territorial.
 // Quem vê a agenda vê os convocados; só o selecionador convoca e retira.
 const SELECT_CONVOCADOS = "evento_id, inscricao_id, inscricoes!inner(id, modalidade, nivel_proposto, nivel_confirmado, confirmado_em, ginastas!inner(nome, clube))";
 let convocados = new Map();         // id do evento -> [{ inscricaoId, nome, clube, modalidade, estado }]
