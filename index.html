@@ -380,6 +380,27 @@
   }
   #ecra-propostas > h3:first-of-type { margin-top: 4px; }
   #ecra-propostas .card strong { font-size: 1rem; }
+  #ecra-encontros > h2 { margin: 4px 0 12px; }
+  .ficha-encontro { background: var(--surface); border: 1px solid var(--line); border-radius: var(--raio); padding: 18px; margin-top: 12px; }
+  .ficha-encontro h2 { margin: 0 0 4px; }
+  .ficha-encontro h3 { margin: 18px 0 8px; font-size: 1rem; }
+  .ficha-tabela { width: 100%; border-collapse: collapse; }
+  .ficha-tabela th, .ficha-tabela td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: middle; }
+  .ficha-tabela .celula-branca { min-width: 9rem; height: 2rem; }
+  .ficha-marca { font-weight: 700; text-align: center; }
+  .linha-branca { border-bottom: 1px solid var(--line); height: 1.9rem; }
+  .linha-numerada { display: flex; gap: 8px; align-items: end; color: var(--muted); }
+  .linha-numerada span:first-child { width: 1.6rem; }
+  .linha-numerada span:last-child { flex: 1; border-bottom: 1px solid var(--line); height: 1.9rem; }
+  .convocar-linha { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .convocar-linha input { width: auto; }
+  @media print {
+    html, body { background: #fff !important; }
+    body * { visibility: hidden !important; }
+    #ficha-encontro, #ficha-encontro * { visibility: visible !important; }
+    #ficha-encontro { position: absolute; left: 0; top: 0; width: 100%; margin: 0; border: 0; box-shadow: none; }
+    .nao-imprimir { display: none !important; }
+  }
   #ecra-propostas > .msg {
     padding: 10px 14px;
     border-radius: var(--raio-pequeno);
@@ -740,6 +761,7 @@ details.proposta-tecnica > summary, details.tec-historico > summary { cursor: po
       <section id="ecra-propostas" class="hidden"></section>
       <section id="ecra-placeholder" class="card hidden"></section>
       <section id="ecra-agenda" class="hidden"></section>
+      <section id="ecra-encontros" class="hidden"></section>
     </div>
   </section>
 </main>
@@ -1130,9 +1152,7 @@ const ICONES_MENU = {
 
 // Secções ainda sem conteúdo definido
 const PLACEHOLDERS = {
-  encontros: "Encontros",
   rankings: "Rankings",
-  convocatorias: "Convocatórias",
 };
 
 const ITENS_MENU = [
@@ -1179,6 +1199,8 @@ function irPara(v) {
   if (v === "propostas") return abrirPropostas();
   if (v === "TRI" || v === "DMT") return selecionarModalidade(v);
   if (v === "agenda") return abrirAgenda();
+  if (v === "encontros") return abrirEncontros();
+  if (v === "convocatorias") return abrirConvocatorias();
   mostrarVista(v);
   $("ecra-placeholder").replaceChildren(
     el("h2", PLACEHOLDERS[v]),
@@ -2599,6 +2621,348 @@ const campo = (rotulo, elemento) => {
   return w;
 };
 
+// ---------- Encontros e convocatórias (trampolim) ----------
+// Admin: cria encontros, convoca ginastas de trampolim e abre a ficha de cada convocatória.
+// Clube: vê as convocatórias dos seus ginastas e a respetiva ficha (só leitura nesta fase).
+// A ficha é um snapshot criado ao convocar (fichas_encontro); não muda depois.
+
+const DIRECAO_TECNICA = { tras: "Rotações para trás", frente: "Rotações para a frente" };
+let encontroAberto = null; // encontro com o detalhe aberto, ou null
+
+async function abrirEncontros() {
+  encontroAberto = null;
+  mostrarVista("encontros");
+  await carregarEncontros();
+}
+
+async function abrirConvocatorias() {
+  encontroAberto = null;
+  mostrarVista("convocatorias");
+  await carregarConvocatorias();
+}
+
+function avisoEncontros(texto, erro = false) {
+  $("ecra-encontros").prepend(el("div", texto, `msg ${erro ? "erro" : "ok"}`));
+}
+
+function botaoEncontros(texto, acao, classe = "secundario") {
+  const b = el("button", texto, `${classe} nao-imprimir`);
+  b.type = "button";
+  b.addEventListener("click", acao);
+  return b;
+}
+
+function cartaoNovoEncontro() {
+  const c = cartao(el("strong", "Novo encontro"));
+  const form = el("form", null, "form-ginasta");
+  const inNome = el("input");
+  inNome.type = "text";
+  inNome.required = true;
+  inNome.maxLength = 120;
+  const inData = el("input");
+  inData.type = "date";
+  inData.required = true;
+  const inLocal = el("input");
+  inLocal.type = "text";
+  inLocal.maxLength = 120;
+  const msg = el("div", null, "msg");
+  const btn = el("button", "Criar encontro");
+  btn.type = "submit";
+  form.append(campo("Nome", inNome), campo("Data", inData), campo("Local (opcional)", inLocal), msg, btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    btn.disabled = true;
+    const { error } = await sb.rpc("criar_encontro", {
+      p_nome: inNome.value.trim(),
+      p_data: inData.value,
+      p_local: inLocal.value.trim() || null,
+    });
+    btn.disabled = false;
+    if (error) {
+      msg.textContent = error.message || "Não foi possível criar o encontro.";
+      msg.className = "msg erro";
+      return;
+    }
+    await carregarEncontros();
+    avisoEncontros("Encontro criado.");
+  });
+  c.append(form);
+  return c;
+}
+
+function cartaoEncontro(e) {
+  const c = cartao(el("strong", e.nome), el("p", `${dataSimples(e.data)}${e.local ? " · " + e.local : ""}`, "sub"));
+  c.append(botaoEncontros("Abrir", () => abrirEncontro(e)));
+  return c;
+}
+
+async function carregarEncontros() {
+  encontroAberto = null;
+  const ecra = $("ecra-encontros");
+  ecra.replaceChildren(el("h2", "Encontros"), el("p", "A carregar…", "vazio"));
+  const { data, error } = await sb.from("encontros").select("id, nome, data, local").order("data", { ascending: false });
+  if (error) {
+    ecra.replaceChildren(el("h2", "Encontros"), el("p", "Não foi possível carregar os encontros.", "vazio"));
+    return;
+  }
+  const lista = data ?? [];
+  const partes = [el("h2", "Encontros")];
+  if (ehAdmin()) partes.push(cartaoNovoEncontro());
+  if (!lista.length) partes.push(el("p", "Ainda não há encontros.", "vazio"));
+  for (const e of lista) partes.push(cartaoEncontro(e));
+  ecra.replaceChildren(...partes);
+}
+
+async function abrirEncontro(e) {
+  encontroAberto = e;
+  await mostrarDetalheEncontro(e);
+}
+
+async function mostrarDetalheEncontro(e) {
+  const ecra = $("ecra-encontros");
+  ecra.replaceChildren(el("p", "A carregar…", "vazio"));
+  const { data, error } = await sb
+    .from("convocatorias")
+    .select("id, ginasta_id, ginastas(nome, clube), fichas_encontro(snapshot)")
+    .eq("encontro_id", e.id);
+  if (error) {
+    ecra.replaceChildren(botaoEncontros("← Encontros", () => carregarEncontros()), el("p", "Não foi possível carregar os convocados.", "vazio"));
+    return;
+  }
+  const convocados = data ?? [];
+  const partes = [
+    botaoEncontros("← Encontros", () => carregarEncontros()),
+    el("h2", e.nome),
+    el("p", `${dataSimples(e.data)}${e.local ? " · " + e.local : ""}`, "sub"),
+  ];
+  if (ehAdmin()) partes.push(await secaoConvocar(e, convocados));
+  partes.push(tabelaConvocadosEncontro(e, convocados));
+  ecra.replaceChildren(...partes);
+}
+
+async function secaoConvocar(e, convocados) {
+  const seccao = cartao(el("strong", "Convocar ginastas de trampolim"));
+  const { data: inscritos, error } = await sb
+    .from("inscricoes")
+    .select("ginasta_id, escalao, ginastas!inner(nome, clube)")
+    .eq("modalidade", "TRI");
+  if (error) {
+    seccao.append(el("p", "Não foi possível carregar os ginastas de trampolim.", "vazio"));
+    return seccao;
+  }
+  const jaConvocados = new Set(convocados.map((c) => c.ginasta_id));
+  const disponiveis = (inscritos ?? [])
+    .filter((i) => !jaConvocados.has(i.ginasta_id))
+    .sort((a, b) => a.ginastas.nome.localeCompare(b.ginastas.nome, "pt"));
+  if (!disponiveis.length) {
+    seccao.append(el("p", "Todos os ginastas de trampolim já estão convocados.", "vazio"));
+    return seccao;
+  }
+
+  const form = el("form", null, "form-ginasta");
+  const caixas = [];
+  for (const i of disponiveis) {
+    const chk = el("input");
+    chk.type = "checkbox";
+    chk.value = String(i.ginasta_id);
+    const linha = el("label", null, "convocar-linha");
+    linha.append(chk, ` ${i.ginastas.nome} · ${i.ginastas.clube} · ${i.escalao}`);
+    form.append(linha);
+    caixas.push(chk);
+  }
+  const msg = el("div", null, "msg");
+  const btn = el("button", "Convocar selecionados");
+  btn.type = "submit";
+  form.append(msg, btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const ids = caixas.filter((c) => c.checked).map((c) => Number(c.value));
+    if (!ids.length) {
+      msg.textContent = "Escolhe pelo menos um ginasta.";
+      msg.className = "msg erro";
+      return;
+    }
+    btn.disabled = true;
+    const { data: criadas, error: erro } = await sb.rpc("convocar_ginastas", { p_encontro_id: e.id, p_ginasta_ids: ids });
+    btn.disabled = false;
+    if (erro) {
+      msg.textContent = erro.message || "Não foi possível convocar.";
+      msg.className = "msg erro";
+      return;
+    }
+    await mostrarDetalheEncontro(e);
+    avisoEncontros(criadas === 1 ? "1 convocatória criada." : `${criadas} convocatórias criadas.`);
+  });
+  seccao.append(form);
+  return seccao;
+}
+
+function tabelaConvocadosEncontro(e, convocados) {
+  const seccao = cartao(el("strong", `Convocados (${convocados.length})`));
+  if (!convocados.length) {
+    seccao.append(el("p", "Ainda não há ginastas convocados para este encontro.", "vazio"));
+    return seccao;
+  }
+  const t = el("table", null, "tabela-ginastas");
+  const cab = el("tr");
+  for (const c of ["Ginasta", "Clube", "Escalão", "Em aprendizagem", "", ""]) cab.append(el("th", c));
+  t.append(el("thead"), el("tbody"));
+  t.querySelector("thead").append(cab);
+  const ordenados = [...convocados].sort((a, b) => (a.ginastas?.nome ?? "").localeCompare(b.ginastas?.nome ?? "", "pt"));
+  for (const c of ordenados) {
+    const ficha = Array.isArray(c.fichas_encontro) ? c.fichas_encontro[0] : c.fichas_encontro;
+    const snap = ficha?.snapshot ?? {};
+    const linha = el("tr");
+    linha.append(
+      el("td", c.ginastas?.nome ?? "—"),
+      el("td", nomeClube(c.ginastas?.clube) ?? "—"),
+      el("td", snap.ginasta?.escalao ?? "—"),
+      el("td", String((snap.elementos ?? []).length)),
+    );
+    const acoes = el("td");
+    const ver = botaoEncontros("Ficha", () => mostrarFichaEncontro(snap, () => mostrarDetalheEncontro(e)));
+    ver.disabled = !ficha;
+    acoes.append(ver);
+    linha.append(acoes);
+    const retirar = el("td");
+    if (ehAdmin()) {
+      retirar.append(botaoEncontros("Retirar", async () => {
+        const { error } = await sb.rpc("retirar_convocatoria", { p_id: c.id });
+        if (error) {
+          avisoEncontros(error.message || "Não foi possível retirar a convocatória.", true);
+          return;
+        }
+        await mostrarDetalheEncontro(e);
+        avisoEncontros("Convocatória retirada.");
+      }));
+    }
+    linha.append(retirar);
+    t.querySelector("tbody").append(linha);
+  }
+  const wrap = el("div");
+  wrap.style.overflowX = "auto";
+  wrap.append(t);
+  seccao.append(wrap);
+  return seccao;
+}
+
+async function carregarConvocatorias() {
+  const ecra = $("ecra-encontros");
+  ecra.replaceChildren(el("h2", "Convocatórias"), el("p", "A carregar…", "vazio"));
+  const { data, error } = await sb
+    .from("convocatorias")
+    .select("id, ginasta_id, encontros(nome, data, local), ginastas(nome, clube), fichas_encontro(snapshot)");
+  if (error) {
+    ecra.replaceChildren(el("h2", "Convocatórias"), el("p", "Não foi possível carregar as convocatórias.", "vazio"));
+    return;
+  }
+  const lista = [...(data ?? [])].sort(
+    (a, b) => (b.encontros?.data ?? "").localeCompare(a.encontros?.data ?? "")
+      || (a.ginastas?.nome ?? "").localeCompare(b.ginastas?.nome ?? "", "pt"),
+  );
+  if (!lista.length) {
+    ecra.replaceChildren(el("h2", "Convocatórias"), el("p", "Ainda não há convocatórias.", "vazio"));
+    return;
+  }
+  const t = el("table", null, "tabela-ginastas");
+  const cab = el("tr");
+  for (const c of ["Encontro", "Data", "Ginasta", "Clube", "Em aprendizagem", ""]) cab.append(el("th", c));
+  t.append(el("thead"), el("tbody"));
+  t.querySelector("thead").append(cab);
+  for (const c of lista) {
+    const ficha = Array.isArray(c.fichas_encontro) ? c.fichas_encontro[0] : c.fichas_encontro;
+    const snap = ficha?.snapshot ?? {};
+    const linha = el("tr");
+    linha.append(
+      el("td", c.encontros?.nome ?? "—"),
+      el("td", dataSimples(c.encontros?.data)),
+      el("td", c.ginastas?.nome ?? "—"),
+      el("td", nomeClube(c.ginastas?.clube) ?? "—"),
+      el("td", String((snap.elementos ?? []).length)),
+    );
+    const acoes = el("td");
+    const ver = botaoEncontros("Ficha", () => mostrarFichaEncontro(snap, () => carregarConvocatorias()));
+    ver.disabled = !ficha;
+    acoes.append(ver);
+    linha.append(acoes);
+    t.querySelector("tbody").append(linha);
+  }
+  const wrap = el("div");
+  wrap.style.overflowX = "auto";
+  wrap.append(t);
+  ecra.replaceChildren(el("h2", "Convocatórias"), wrap);
+}
+
+// Ficha impressível: saltos em aprendizagem (B e C) da última avaliação, com espaço para as progressões,
+// as ligações, as duas séries e as observações.
+function mostrarFichaEncontro(snap, voltar) {
+  $("ecra-encontros").replaceChildren(botaoEncontros("← Voltar", voltar), fichaEncontro(snap));
+}
+
+function fichaEncontro(snap) {
+  const enc = snap.encontro ?? {};
+  const gin = snap.ginasta ?? {};
+  const folha = el("article", null, "ficha-encontro");
+  folha.id = "ficha-encontro";
+  folha.append(
+    el("h2", enc.nome ?? "Encontro"),
+    el("p", `${dataSimples(enc.data)}${enc.local ? " · " + enc.local : ""}`, "sub"),
+    el("p", `${gin.nome ?? "—"} · ${nomeClube(gin.clube) ?? "—"} · ${gin.escalao ?? "sem escalão em trampolim"}`),
+  );
+
+  folha.append(el("h3", "Saltos em aprendizagem"));
+  const elementos = snap.elementos ?? [];
+  if (!elementos.length) {
+    folha.append(el("p", "Sem saltos em aprendizagem na última avaliação.", "vazio"));
+  } else {
+    const t = el("table", null, "ficha-tabela");
+    const cab = el("tr");
+    for (const c of ["Rotações", "Elemento", "Marca", "Progressões", "Observações"]) cab.append(el("th", c));
+    t.append(el("thead"), el("tbody"));
+    t.querySelector("thead").append(cab);
+    for (const e of elementos) {
+      const linha = el("tr");
+      linha.append(
+        el("td", DIRECAO_TECNICA[e.direcao] ?? e.direcao),
+        el("td", e.codigo),
+        el("td", e.marca, "ficha-marca"),
+        el("td", null, "celula-branca"),
+        el("td", null, "celula-branca"),
+      );
+      t.querySelector("tbody").append(linha);
+    }
+    const wrap = el("div");
+    wrap.style.overflowX = "auto";
+    wrap.append(t);
+    folha.append(wrap);
+  }
+
+  folha.append(el("h3", "Ligações (2 a 4 elementos seguidos)"), linhasEmBranco(3));
+  folha.append(el("h3", "Série 1 (10 elementos)"), linhasNumeradas(10));
+  folha.append(el("h3", "Série 2 (10 elementos)"), linhasNumeradas(10));
+  folha.append(el("h3", "Observações"), linhasEmBranco(4));
+
+  const imprimir = botaoEncontros("Imprimir", () => window.print(), "principal");
+  folha.append(imprimir);
+  return folha;
+}
+
+function linhasEmBranco(n) {
+  const bloco = el("div");
+  for (let i = 0; i < n; i++) bloco.append(el("div", null, "linha-branca"));
+  return bloco;
+}
+
+function linhasNumeradas(n) {
+  const bloco = el("div");
+  for (let i = 1; i <= n; i++) {
+    const linha = el("div", null, "linha-numerada");
+    linha.append(el("span", String(i)), el("span"));
+    bloco.append(linha);
+  }
+  return bloco;
+}
+
 // ---------- Matriz de saltos ----------
 // DMT: estado de cada critério de referência por ginasta (tabela avaliacoes_dmt).
 // TRI: declarações do treinador (tabela declaracoes_tri) e requisitos de 1ª Divisão.
@@ -3692,6 +4056,8 @@ function mostrarVista(v) {
   $("ecra-propostas").classList.toggle("hidden", v !== "propostas");
   $("ecra-placeholder").classList.toggle("hidden", !placeholder);
   $("ecra-agenda").classList.toggle("hidden", v !== "agenda");
+  const ecraEncontros = v === "encontros" || v === "convocatorias";
+  $("ecra-encontros").classList.toggle("hidden", !ecraEncontros);
   if (v !== "inscricoes") {
     painelAtual?.remove();
     painelAtual = null;
@@ -3705,6 +4071,7 @@ function mostrarVista(v) {
   }
   if (!placeholder) $("ecra-placeholder").replaceChildren();
   if (v !== "agenda") $("ecra-agenda").replaceChildren();
+  if (!ecraEncontros) $("ecra-encontros").replaceChildren();
   marcarMenu(v);
 }
 
