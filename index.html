@@ -630,6 +630,19 @@ img.menu-icone { object-fit: contain; }
 .ficha-corpo details.ref-1d { margin: 8px 0 12px; }
 .ficha-corpo details.ref-1d summary { cursor: pointer; color: var(--brand); font-weight: 600; }
 .ficha-corpo h4 { margin-top: 12px; }
+/* Folha técnica A/B/C (ficha e propostas) */
+.tec-nivel { margin: 12px 0 4px; }
+.tec-nivel h4 { margin-top: 0; }
+.tec-colunas { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 6px 22px; }
+.tec-colunas h5 { margin: 6px 0 4px; font-size: .84rem; font-weight: 650; color: var(--ink); }
+.tec-tabela { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.tec-tabela th, .tec-tabela td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.tec-tabela th.tec-marca, .tec-tabela td.tec-marca { width: 2.8rem; text-align: center; font-weight: 700; }
+.tec-tabela input[type="radio"] { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--brand); cursor: pointer; }
+.tec-legenda { margin: 6px 0 10px; padding-left: 1.1rem; font-size: .88rem; color: var(--muted); }
+.tec-legenda strong { color: var(--ink); }
+details.proposta-tecnica, details.tec-historico { margin: 8px 0; }
+details.proposta-tecnica > summary, details.tec-historico > summary { cursor: pointer; color: var(--brand); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
@@ -1983,7 +1996,7 @@ async function carregarMarcasFicha(ginastaId) {
 
 async function abrirFicha(i, aviso) {
   fichaAtual = i;
-  const [{ data: insc, error: e1 }, { data: g, error: e2 }, { data: trs, error: e3 }, { data: todas, error: e4 }] = await Promise.all([
+  const [{ data: insc, error: e1 }, { data: g, error: e2 }, { data: trs, error: e3 }, { data: todas, error: e4 }, { data: tecnicas, error: e5 }] = await Promise.all([
     sb.from("inscricoes")
       .select("id, modalidade, escalao, nivel_proposto, proposto_em, nivel_confirmado, confirmado_em")
       .eq("id", i.id)
@@ -1994,6 +2007,11 @@ async function abrirFicha(i, aviso) {
       .single(),
     sb.from("treinadores").select(SELECT_TREINADOR).eq("clube", i.ginastas.clube).order("nome_completo"),
     sb.from("inscricoes").select("id, modalidade, escalao, nivel_proposto, nivel_confirmado, confirmado_em").eq("ginasta_id", i.ginastas.id),
+    sb.from("avaliacoes_tecnicas")
+      .select("id, data, origem, observacoes, criado_em, marcas_tecnicas(elemento_id, marca)")
+      .eq("ginasta_id", i.ginastas.id)
+      .order("data", { ascending: false })
+      .order("criado_em", { ascending: false }),
   ]);
   if (e1 || e2 || e3 || e4 || !insc || !g) {
     mensagem("Não foi possível abrir a ficha.");
@@ -2010,6 +2028,12 @@ async function abrirFicha(i, aviso) {
     g.fotoUrl = s?.signedUrl ?? null;
   }
   g.marcas = await carregarMarcasFicha(g.id);
+  const elementosFolha = await carregarElementosTecnicos();
+  g.tecnica = {
+    elementos: elementosFolha ?? [],
+    avaliacoes: e5 ? [] : (tecnicas ?? []),
+    erro: Boolean(e5) || !elementosFolha?.length,
+  };
   const requisitos = temNiveis() ? await carregarRequisitos(insc.escalao) : [];
   preencherFicha(g, insc, requisitos, aviso);
   if (!$("ficha").open) $("ficha").showModal();
@@ -2265,6 +2289,7 @@ function preencherFicha(g, insc, requisitos, aviso) {
   } else {
     corpo.append(secaoTri(g, editavel));
   }
+  corpo.append(secaoFolhaTecnica(g, editavel));
 
   if (podeEditarGinasta(g)) {
     const bEditar = el("button", "Editar dados", "secundario");
@@ -2313,6 +2338,230 @@ function preencherFicha(g, insc, requisitos, aviso) {
   } else {
     corpo.append(el("p", "Sem resultados registados.", "vazio"));
   }
+}
+
+// ---------- Folha técnica (A, B, C; geral para DMT e TRI) ----------
+// Os elementos vêm da tabela elementos_tecnicos. A = sem ajuda, isolado e ligado;
+// B = em desenvolvimento, já executa com ajuda ou para meios facilitadores;
+// C = em aprendizagem, ainda só executa as progressões.
+// Não se liga às marcas DMT: um elemento pode estar aprendido e não ser executado no DMT.
+
+let elementosTecnicos = [];
+
+const NIVEIS_TECNICOS = {
+  1: "1.º Nível – Introdução 8-11 anos",
+  2: "2.º Nível – Introdução 11-14 anos",
+  3: "3.º Nível – Excelência 16+ anos",
+};
+
+const LEGENDA_TECNICA = [
+  ["A", "sem ajuda, isolado e ligado"],
+  ["B", "em desenvolvimento: já executa com ajuda ou para meios facilitadores (colchão, fosso, etc.)"],
+  ["C", "em aprendizagem: ainda só executa as progressões"],
+];
+
+// Lê o catálogo uma vez. Devolve null se não conseguir ler.
+async function carregarElementosTecnicos() {
+  if (elementosTecnicos.length) return elementosTecnicos;
+  const { data, error } = await sb
+    .from("elementos_tecnicos")
+    .select("id, nivel, direcao, codigo, ordem")
+    .order("nivel")
+    .order("ordem");
+  if (error) return null;
+  elementosTecnicos = data ?? [];
+  return elementosTecnicos;
+}
+
+function legendaTecnica() {
+  const lista = el("ul", null, "tec-legenda");
+  for (const [letra, descricao] of LEGENDA_TECNICA) {
+    const item = el("li");
+    item.append(el("strong", letra), ` — ${descricao}`);
+    lista.append(item);
+  }
+  return lista;
+}
+
+// Folha em blocos por nível, com as rotações para trás e para a frente lado a lado.
+// Em modo editável, cada elemento tem três botões de rádio (A, B, C); lerMarcas() devolve
+// {id: letra} ou null se faltar algum elemento. Em modo de leitura, mostra só a marca.
+function folhaTecnica(elementos, marcas, { editar = false, prefixo = "" } = {}) {
+  const frag = el("div");
+  const contador = el("p", null, "sub");
+  if (editar) frag.append(contador);
+  const porNivel = new Map();
+  for (const e of elementos) {
+    if (!porNivel.has(e.nivel)) porNivel.set(e.nivel, []);
+    porNivel.get(e.nivel).push(e);
+  }
+  const colunasMarca = editar ? LEGENDA_TECNICA.map(([letra]) => letra) : ["Marca"];
+  for (const [nivel, lista] of porNivel) {
+    const bloco = el("section", null, "tec-nivel");
+    bloco.append(el("h4", NIVEIS_TECNICOS[nivel] ?? `Nível ${nivel}`));
+    const colunas = el("div", null, "tec-colunas");
+    for (const [direcao, rotulo] of [["tras", "Rotações para trás"], ["frente", "Rotações para a frente"]]) {
+      const coluna = el("div");
+      coluna.append(el("h5", rotulo));
+      const caixa = el("div");
+      caixa.style.overflowX = "auto";
+      const t = el("table", null, "tec-tabela");
+      const cabeca = el("tr");
+      cabeca.append(el("th", "Elemento"));
+      for (const letra of colunasMarca) cabeca.append(el("th", letra, "tec-marca"));
+      t.append(el("thead"), el("tbody"));
+      t.querySelector("thead").append(cabeca);
+      for (const e of lista.filter((x) => x.direcao === direcao)) {
+        const linha = el("tr");
+        linha.append(el("td", e.codigo));
+        const marca = marcas.get(e.id) ?? null;
+        if (editar) {
+          for (const [letra, descricao] of LEGENDA_TECNICA) {
+            const td = el("td", null, "tec-marca");
+            const rb = el("input");
+            rb.type = "radio";
+            rb.name = `${prefixo}-${e.id}`;
+            rb.value = letra;
+            rb.checked = marca === letra;
+            rb.setAttribute("aria-label", `${e.codigo}: ${letra}, ${descricao}`);
+            td.append(rb);
+            linha.append(td);
+          }
+        } else {
+          linha.append(el("td", marca ?? "—", "tec-marca"));
+        }
+        t.querySelector("tbody").append(linha);
+      }
+      caixa.append(t);
+      coluna.append(caixa);
+      colunas.append(coluna);
+    }
+    bloco.append(colunas);
+    frag.append(bloco);
+  }
+
+  const lerMarcas = () => {
+    if (!elementos.length) return null;
+    const resultado = {};
+    for (const e of elementos) {
+      const escolhido = frag.querySelector(`input[name="${prefixo}-${e.id}"]:checked`);
+      if (!escolhido) return null;
+      resultado[String(e.id)] = escolhido.value;
+    }
+    return resultado;
+  };
+  if (editar) {
+    const atualizarContador = () => {
+      const marcados = elementos.filter((e) => frag.querySelector(`input[name="${prefixo}-${e.id}"]:checked`)).length;
+      contador.textContent = `Marcados ${marcados} de ${elementos.length}`;
+    };
+    frag.addEventListener("change", atualizarContador);
+    atualizarContador();
+  }
+  return { elemento: frag, lerMarcas };
+}
+
+const marcasDe = (avaliacao) => new Map((avaliacao?.marcas_tecnicas ?? []).map((m) => [m.elemento_id, m.marca]));
+const rotuloOrigemTecnica = (origem) => (origem === "proposta" ? "Proposta aceite" : "Revisão");
+
+// Na proposta (e na decisão do selecionador): a folha enviada pelo clube, recolhível.
+function detalhesTecnicosProposta(at) {
+  const det = el("details", null, "proposta-tecnica");
+  det.append(el("summary", "Folha técnica"));
+  const marcas = new Map(Object.entries(at.marcas ?? {}).map(([id, m]) => [Number(id), m]));
+  det.append(folhaTecnica(elementosTecnicos, marcas).elemento);
+  if (at.observacoes) det.append(el("p", at.observacoes, "sub"));
+  return det;
+}
+
+// Nova avaliação: a folha abre com a última marca de cada elemento. Só se guarda com a folha completa.
+function formularioAvaliacaoTecnica(g, elementos, marcasIniciais, aoCancelar) {
+  const form = el("form");
+  const folha = folhaTecnica(elementos, marcasIniciais, { editar: true, prefixo: `tec-avaliacao-${g.id}` });
+  const obs = el("textarea");
+  obs.rows = 2;
+  const msg = el("div", null, "msg");
+  const guardar = el("button", "Guardar avaliação");
+  guardar.type = "submit";
+  const cancelar = el("button", "Cancelar", "secundario");
+  cancelar.type = "button";
+  cancelar.addEventListener("click", aoCancelar);
+  const botoes = el("div", null, "nivel-linha");
+  botoes.append(guardar, cancelar);
+  form.append(legendaTecnica(), folha.elemento, campo("Observações desta avaliação (opcional)", obs), msg, botoes);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const marcas = folha.lerMarcas();
+    if (!marcas) {
+      msg.textContent = "Marca todos os elementos da folha (A, B ou C) antes de guardar.";
+      msg.className = "msg erro";
+      return;
+    }
+    guardar.disabled = true;
+    const { error } = await sb.rpc("registar_avaliacao_tecnica", {
+      p_ginasta_id: g.id,
+      p_observacoes: obs.value.trim() || null,
+      p_marcas: marcas,
+    });
+    guardar.disabled = false;
+    if (error) {
+      msg.textContent = error.message || "Não foi possível guardar a avaliação.";
+      msg.className = "msg erro";
+      return;
+    }
+    recarregarFicha("Avaliação técnica registada.");
+  });
+  return form;
+}
+
+// Secção da ficha: a última avaliação, o registo de uma nova e o histórico. Independente das marcas DMT.
+function secaoFolhaTecnica(g, editavel) {
+  const frag = el("div");
+  frag.append(el("h3", "Folha técnica"));
+  frag.append(el("p", "Folha geral (DMT e TRI). Não depende das marcas DMT acima.", "sub"));
+  const tec = g.tecnica ?? { elementos: [], avaliacoes: [], erro: true };
+  if (tec.erro) {
+    frag.append(el("p", "Não foi possível carregar a folha técnica.", "erro"));
+    return frag;
+  }
+
+  const [ultima, ...anteriores] = tec.avaliacoes;
+  if (!ultima) {
+    frag.append(el("p", "Ainda não há avaliação técnica para este ginasta.", "vazio"));
+  } else {
+    frag.append(el("p", `Última avaliação: ${dataSimples(ultima.data)} · ${rotuloOrigemTecnica(ultima.origem)}`, "sub"));
+    frag.append(folhaTecnica(tec.elementos, marcasDe(ultima)).elemento);
+    if (ultima.observacoes) frag.append(el("p", ultima.observacoes));
+  }
+
+  if (editavel) {
+    const bNova = el("button", ultima ? "Nova avaliação" : "Registar avaliação");
+    bNova.type = "button";
+    const area = el("div");
+    bNova.addEventListener("click", () => {
+      bNova.hidden = true;
+      area.replaceChildren(formularioAvaliacaoTecnica(g, tec.elementos, ultima ? marcasDe(ultima) : new Map(), () => {
+        area.replaceChildren();
+        bNova.hidden = false;
+      }));
+    });
+    frag.append(bNova, area);
+  }
+
+  if (anteriores.length) {
+    frag.append(el("h4", "Histórico"));
+    for (const av of anteriores) {
+      const det = el("details", null, "tec-historico");
+      det.append(el("summary", `${dataSimples(av.data)} · ${rotuloOrigemTecnica(av.origem)}`));
+      det.append(folhaTecnica(tec.elementos, marcasDe(av)).elemento);
+      if (av.observacoes) det.append(el("p", av.observacoes, "sub"));
+      frag.append(det);
+    }
+  }
+
+  frag.append(el("h4", "Séries previstas para as provas"));
+  frag.append(el("p", "Por definir. Quando estiver definido, fica aqui por prova.", "vazio"));
+  return frag;
 }
 
 // ---------- Propostas (novos ginastas e retiradas) ----------
@@ -3475,6 +3724,7 @@ async function carregarPropostas() {
     return;
   }
   escaloesTodos = esc ?? [];
+  await carregarElementosTecnicos();
   if (ehAdmin()) desenharPropostasAdmin(props ?? [], pedidos ?? []);
   else desenharPropostasClube(props ?? []);
 }
@@ -3501,6 +3751,7 @@ function detalhesProposta(p) {
     ];
     frag.append(el("div", dadosPessoais.join(" · "), "sub"));
     if (p.observacoes) frag.append(el("div", p.observacoes, "sub"));
+    if (p.avaliacao_tecnica) frag.append(detalhesTecnicosProposta(p.avaliacao_tecnica));
   }
   return frag;
 }
@@ -3603,6 +3854,18 @@ function cartaoNovoGinasta() {
     w.classList.add(classe);
     return w;
   };
+  // Folha técnica: obrigatória. Todos os elementos com A, B ou C.
+  const folha = folhaTecnica(elementosTecnicos, new Map(), { editar: true, prefixo: "tec-proposta" });
+  const msgTecnica = el("div", null, "msg");
+  const taTecnica = el("textarea");
+  taTecnica.rows = 2;
+  const blocoTecnico = el("div", null, "largo");
+  blocoTecnico.append(el("h4", "Folha técnica"), legendaTecnica(), folha.elemento, campo("Observações técnicas (opcional)", taTecnica), msgTecnica);
+  if (!elementosTecnicos.length) {
+    btn.disabled = true;
+    msgTecnica.textContent = "Não foi possível carregar a folha técnica. Atualize a página e tente de novo.";
+    msgTecnica.className = "msg erro";
+  }
   btn.classList.add("c6");
   btn.style.justifySelf = "end";
   msg.classList.add("largo");
@@ -3620,6 +3883,7 @@ function cartaoNovoGinasta() {
     celula("Participações CM", inCm, "c4"),
     celula("Modalidades e escalão", grupoMod, "largo"),
     celula("Observações (opcional)", taObs, "largo"),
+    blocoTecnico,
     celula("Foto (opcional)", inFoto, "c6"),
     btn,
     msg,
@@ -3659,6 +3923,13 @@ function cartaoNovoGinasta() {
       msg.classList.add("erro");
       return;
     }
+    const marcasTecnicas = folha.lerMarcas();
+    if (!marcasTecnicas) {
+      msgTecnica.textContent = "Marca todos os elementos da folha técnica (A, B ou C) antes de enviar.";
+      msgTecnica.className = "msg erro";
+      msgTecnica.scrollIntoView?.({ block: "center" });
+      return;
+    }
     btn.disabled = true;
     let foto_path = null;
     const ficheiro = inFoto.files[0];
@@ -3691,6 +3962,7 @@ function cartaoNovoGinasta() {
       participacoes_cmgi: cmgi,
       participacoes_ce: ce,
       participacoes_cm: cm,
+      avaliacao_tecnica: { observacoes: taTecnica.value.trim() || null, marcas: marcasTecnicas },
     });
     btn.disabled = false;
     if (error) {
