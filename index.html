@@ -2354,10 +2354,13 @@ const NIVEIS_TECNICOS = {
   3: "3.º Nível – Excelência 16+ anos",
 };
 
+// Valor da coluna «—»: o ginasta ainda não executa o elemento (fica sem marca na base de dados).
+const SEM_MARCA = "—";
 const LEGENDA_TECNICA = [
   ["A", "sem ajuda, isolado e ligado"],
   ["B", "em desenvolvimento: já executa com ajuda ou para meios facilitadores (colchão, fosso, etc.)"],
   ["C", "em aprendizagem: ainda só executa as progressões"],
+  [SEM_MARCA, "ainda não executa (pode já ter aprendido o elemento)"],
 ];
 
 // Lê o catálogo uma vez. Devolve null se não conseguir ler.
@@ -2384,8 +2387,9 @@ function legendaTecnica() {
 }
 
 // Folha em blocos por nível, com as rotações para trás e para a frente lado a lado.
-// Em modo editável, cada elemento tem três botões de rádio (A, B, C); lerMarcas() devolve
-// {id: letra} ou null se faltar algum elemento. Em modo de leitura, mostra só a marca.
+// Em modo editável, cada elemento tem quatro botões de rádio (A, B, C e «—»). Sem escolha, fica «—»,
+// ou seja, ainda não executa. lerMarcas() devolve só os elementos com A, B ou C: {id: letra}.
+// Em modo de leitura, mostra só a marca («—» quando não há).
 function folhaTecnica(elementos, marcas, { editar = false, prefixo = "" } = {}) {
   const frag = el("div");
   const contador = el("p", null, "sub");
@@ -2422,7 +2426,7 @@ function folhaTecnica(elementos, marcas, { editar = false, prefixo = "" } = {}) 
             rb.type = "radio";
             rb.name = `${prefixo}-${e.id}`;
             rb.value = letra;
-            rb.checked = marca === letra;
+            rb.checked = letra === SEM_MARCA ? marca === null : marca === letra;
             rb.setAttribute("aria-label", `${e.codigo}: ${letra}, ${descricao}`);
             td.append(rb);
             linha.append(td);
@@ -2445,15 +2449,17 @@ function folhaTecnica(elementos, marcas, { editar = false, prefixo = "" } = {}) 
     const resultado = {};
     for (const e of elementos) {
       const escolhido = frag.querySelector(`input[name="${prefixo}-${e.id}"]:checked`);
-      if (!escolhido) return null;
-      resultado[String(e.id)] = escolhido.value;
+      if (escolhido && escolhido.value !== SEM_MARCA) resultado[String(e.id)] = escolhido.value;
     }
     return resultado;
   };
   if (editar) {
     const atualizarContador = () => {
-      const marcados = elementos.filter((e) => frag.querySelector(`input[name="${prefixo}-${e.id}"]:checked`)).length;
-      contador.textContent = `Marcados ${marcados} de ${elementos.length}`;
+      const marcados = elementos.filter((e) => {
+        const escolhido = frag.querySelector(`input[name="${prefixo}-${e.id}"]:checked`);
+        return escolhido && escolhido.value !== SEM_MARCA;
+      }).length;
+      contador.textContent = `Com marca: ${marcados} de ${elementos.length} (sem marca = ainda não executa)`;
     };
     frag.addEventListener("change", atualizarContador);
     atualizarContador();
@@ -2493,7 +2499,12 @@ function formularioAvaliacaoTecnica(g, elementos, marcasIniciais, aoCancelar) {
     ev.preventDefault();
     const marcas = folha.lerMarcas();
     if (!marcas) {
-      msg.textContent = "Marca todos os elementos da folha (A, B ou C) antes de guardar.";
+      msg.textContent = "Não foi possível ler a folha técnica.";
+      msg.className = "msg erro";
+      return;
+    }
+    if (!Object.keys(marcas).length) {
+      msg.textContent = "Marca pelo menos um elemento da folha técnica (A, B ou C) antes de guardar.";
       msg.className = "msg erro";
       return;
     }
@@ -3925,7 +3936,13 @@ function cartaoNovoGinasta() {
     }
     const marcasTecnicas = folha.lerMarcas();
     if (!marcasTecnicas) {
-      msgTecnica.textContent = "Marca todos os elementos da folha técnica (A, B ou C) antes de enviar.";
+      msgTecnica.textContent = "Não foi possível ler a folha técnica. Atualiza a página e tenta de novo.";
+      msgTecnica.className = "msg erro";
+      msgTecnica.scrollIntoView?.({ block: "center" });
+      return;
+    }
+    if (!Object.keys(marcasTecnicas).length) {
+      msgTecnica.textContent = "Marca pelo menos um elemento da folha técnica (A, B ou C) antes de enviar.";
       msgTecnica.className = "msg erro";
       msgTecnica.scrollIntoView?.({ block: "center" });
       return;

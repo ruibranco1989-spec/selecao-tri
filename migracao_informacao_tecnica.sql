@@ -1,11 +1,11 @@
 -- Informação técnica do ginasta (ficha técnica geral, válida para DMT e TRI).
--- Catálogo dos 54 elementos da folha: 3 níveis, rotações para trás e para a frente.
+-- Catálogo dos 55 elementos da folha: 3 níveis, rotações para trás e para a frente.
 -- Cada avaliação marca cada elemento com A, B ou C:
 --   A = sem ajuda, isolado e ligado;
 --   B = em desenvolvimento, já executa com ajuda ou para meios facilitadores (colchão, fosso, etc.);
 --   C = em aprendizagem, ainda só executa as progressões.
 -- É independente das marcas DMT (avaliacoes_dmt): não há ligação automática entre as duas.
--- Uma proposta de novo ginasta leva a avaliação completa; ao ser aceite, fica como primeira avaliação.
+-- Uma proposta de novo ginasta leva a folha técnica, com pelo menos uma marca; ao ser aceite, fica como primeira avaliação.
 -- Cada alteração cria uma nova avaliação, por isso o histórico fica guardado.
 -- Pode correr-se mais de uma vez, numa base nova ou numa que já tenha a versão anterior.
 
@@ -82,11 +82,12 @@ insert into elementos_tecnicos (nivel, direcao, codigo, ordem) values
   (3, 'tras', '8 1 3 <', 2),
   (3, 'tras', '8 2 2 0', 3),
   (3, 'tras', '8 2 2 <', 4),
-  (3, 'tras', '8 3 3 o', 5),
-  (3, 'tras', '8 3 3 /', 6),
-  (3, 'tras', '8 3 5 /', 7),
-  (3, 'tras', '12 1 – 1 0', 8),
-  (3, 'tras', '12 1 – 1 <', 9),
+  (3, 'tras', '8 2 2 /', 5),
+  (3, 'tras', '8 3 3 o', 6),
+  (3, 'tras', '8 3 3 /', 7),
+  (3, 'tras', '8 3 5 /', 8),
+  (3, 'tras', '12 1 – 1 0', 9),
+  (3, 'tras', '12 1 – 1 <', 10),
   (3, 'frente', '8 2 3 0', 1),
   (3, 'frente', '8 2 3 /', 2),
   (3, 'frente', '12 - - 1 0', 3),
@@ -123,8 +124,9 @@ create policy "marcas tecnicas: ver" on marcas_tecnicas for select to authentica
 -- Sem escrita direta: as avaliações só se criam pelas funções abaixo (e pela aprovação de propostas).
 revoke insert, update, delete on elementos_tecnicos, avaliacoes_tecnicas, marcas_tecnicas from authenticated, anon;
 
--- Verdadeiro se o JSON tiver exatamente uma marca A, B ou C para cada elemento do catálogo, sem sobras.
-create or replace function marcas_tecnicas_completas(p jsonb)
+-- Verdadeiro se o JSON for um objeto com pelo menos uma marca, cujas chaves são elementos do catálogo
+-- e cujas marcas são A, B ou C. Os elementos sem marca não entram no JSON: são os que o ginasta ainda não executa.
+create or replace function marcas_tecnicas_validas(p jsonb)
 returns boolean
 language sql
 stable
@@ -132,15 +134,19 @@ set search_path = public
 as $$
   select case
     when p is null or jsonb_typeof(p) <> 'object' then false
-    else (select count(*) from jsonb_object_keys(p)) = (select count(*) from elementos_tecnicos)
+    else exists (select 1 from jsonb_object_keys(p))
          and not exists (
-           select 1 from elementos_tecnicos e
-           where coalesce(p ->> e.id::text, '') not in ('A', 'B', 'C')
+           select 1 from jsonb_object_keys(p) k
+           where not exists (select 1 from elementos_tecnicos e where e.id::text = k)
+         )
+         and not exists (
+           select 1 from jsonb_each_text(p) v
+           where coalesce(v.value, '') not in ('A', 'B', 'C')
          )
   end;
 $$;
 
--- Propostas: o JSON guarda {observacoes, marcas}; um novo ginasta exige a folha completa.
+-- Propostas: o JSON guarda {observacoes, marcas}; um novo ginasta exige uma folha técnica válida.
 alter table propostas add column if not exists avaliacao_tecnica jsonb;
 
 -- Recria a política de criação de propostas, com a exigência da informação técnica.
@@ -160,7 +166,7 @@ create policy "propostas criar" on propostas for insert to authenticated
         and participacoes_cmgi is not null
         and participacoes_ce is not null
         and participacoes_cm is not null
-        and marcas_tecnicas_completas(avaliacao_tecnica -> 'marcas'))
+        and marcas_tecnicas_validas(avaliacao_tecnica -> 'marcas'))
       or (tipo = 'retirada'
         and exists (select 1 from ginastas g
                     join inscricoes i on i.ginasta_id = g.id
@@ -169,6 +175,9 @@ create policy "propostas criar" on propostas for insert to authenticated
                       and i.modalidade = propostas.modalidade))
     )
   );
+
+-- A função antiga exigia uma marca em todos os elementos; já não é usada.
+drop function if exists marcas_tecnicas_completas(jsonb);
 
 -- Nova avaliação de um ginasta (pelo selecionador ou pelo clube do ginasta). Cada uma fica no histórico.
 create or replace function registar_avaliacao_tecnica(p_ginasta_id integer, p_observacoes text, p_marcas jsonb)
@@ -190,8 +199,8 @@ begin
     raise exception 'Sem permissão para avaliar este ginasta.';
   end if;
 
-  if not marcas_tecnicas_completas(p_marcas) then
-    raise exception 'Marca todos os elementos (A, B ou C) antes de guardar.';
+  if not marcas_tecnicas_validas(p_marcas) then
+    raise exception 'A folha técnica precisa de pelo menos uma marca (A, B ou C).';
   end if;
 
   insert into avaliacoes_tecnicas (ginasta_id, origem, observacoes, registado_por)
@@ -200,7 +209,8 @@ begin
 
   insert into marcas_tecnicas (avaliacao_id, elemento_id, marca)
   select nova_id, e.id, p_marcas ->> e.id::text
-  from elementos_tecnicos e;
+  from elementos_tecnicos e
+  where p_marcas ->> e.id::text is not null;
 
   return nova_id;
 end;
@@ -254,8 +264,8 @@ begin
       end loop;
 
       if p.avaliacao_tecnica is not null then
-        if not marcas_tecnicas_completas(p.avaliacao_tecnica -> 'marcas') then
-          raise exception 'A informação técnica da proposta está incompleta.';
+        if not marcas_tecnicas_validas(p.avaliacao_tecnica -> 'marcas') then
+          raise exception 'A folha técnica da proposta precisa de pelo menos uma marca (A, B ou C).';
         end if;
 
         insert into avaliacoes_tecnicas (ginasta_id, origem, observacoes, registado_por)
@@ -264,7 +274,8 @@ begin
 
         insert into marcas_tecnicas (avaliacao_id, elemento_id, marca)
         select av_id, e.id, p.avaliacao_tecnica -> 'marcas' ->> e.id::text
-        from elementos_tecnicos e;
+        from elementos_tecnicos e
+        where p.avaliacao_tecnica -> 'marcas' ->> e.id::text is not null;
       end if;
     else
       delete from inscricoes where ginasta_id = p.ginasta_id and modalidade = p.modalidade;
