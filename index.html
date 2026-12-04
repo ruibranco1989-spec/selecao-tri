@@ -387,6 +387,7 @@
   .ficha-tabela { width: 100%; border-collapse: collapse; }
   .ficha-tabela th, .ficha-tabela td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: middle; }
   .ficha-tabela .celula-branca { min-width: 9rem; height: 2rem; }
+  .ficha-tabela th:nth-child(4), .ficha-tabela td:nth-child(4) { width: 36%; }
   .ficha-marca { font-weight: 700; text-align: center; }
   .linha-branca { border-bottom: 1px solid var(--line); height: 1.9rem; }
   .linha-numerada { display: flex; gap: 8px; align-items: end; color: var(--muted); }
@@ -394,6 +395,17 @@
   .linha-numerada span:last-child { flex: 1; border-bottom: 1px solid var(--line); height: 1.9rem; }
   .convocar-linha { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
   .convocar-linha input { width: auto; }
+  .progressao-elemento { border-top: 1px solid var(--line); padding: 10px 0; }
+  .progressao-elemento h4, .serie-bloco h4 { margin: 0 0 6px; font-size: .95rem; }
+  .progressao-lista { margin: 0 0 8px; padding-left: 1.4rem; }
+  .progressao-lista li { margin: 4px 0; }
+  .progressao-nova { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .progressao-nova input { flex: 1 1 14rem; }
+  .serie-bloco { border-top: 1px solid var(--line); padding: 10px 0; }
+  .serie-grelha { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 12px; margin-bottom: 10px; }
+  .serie-posicao { display: flex; gap: 8px; align-items: center; }
+  .serie-posicao span { min-width: 1.6rem; color: var(--muted); }
+  .serie-posicao select { flex: 1; min-width: 0; }
   @media print {
     html, body { background: #fff !important; }
     body * { visibility: hidden !important; }
@@ -2820,7 +2832,7 @@ function tabelaConvocadosEncontro(e, convocados) {
       el("td", String((snap.elementos ?? []).length)),
     );
     const acoes = el("td");
-    const ver = botaoEncontros("Ficha", () => mostrarFichaEncontro(snap, () => mostrarDetalheEncontro(e)));
+    const ver = botaoEncontros("Ficha", () => abrirFichaConvocatoria({ id: c.id, ginasta_id: c.ginasta_id, snap }, () => mostrarDetalheEncontro(e)));
     ver.disabled = !ficha;
     acoes.append(ver);
     linha.append(acoes);
@@ -2881,7 +2893,7 @@ async function carregarConvocatorias() {
       el("td", String((snap.elementos ?? []).length)),
     );
     const acoes = el("td");
-    const ver = botaoEncontros("Ficha", () => mostrarFichaEncontro(snap, () => carregarConvocatorias()));
+    const ver = botaoEncontros("Ficha", () => abrirFichaConvocatoria({ id: c.id, ginasta_id: c.ginasta_id, snap }, () => carregarConvocatorias()));
     ver.disabled = !ficha;
     acoes.append(ver);
     linha.append(acoes);
@@ -2895,11 +2907,205 @@ async function carregarConvocatorias() {
 
 // Ficha impressível: saltos em aprendizagem (B e C) da última avaliação, com espaço para as progressões,
 // as ligações, as duas séries e as observações.
-function mostrarFichaEncontro(snap, voltar) {
-  $("ecra-encontros").replaceChildren(botaoEncontros("← Voltar", voltar), fichaEncontro(snap));
+// Ficha da convocatória: o retrato da folha (snapshot) e, por cima, as progressões e as séries escritas
+// pelos treinadores. O snapshot não muda; as progressões e as séries são lidas ao abrir a ficha.
+async function carregarDadosFicha(c) {
+  const catalogo = await carregarElementosTecnicos();
+  if (!catalogo) return null;
+  const [{ data: progressoes, error: erroP }, { data: series, error: erroS }] = await Promise.all([
+    sb.from("progressoes").select("id, elemento_id, ordem, texto, extra").eq("ginasta_id", c.ginasta_id),
+    sb.from("series").select("numero, posicao, elemento_id").eq("convocatoria_id", c.id),
+  ]);
+  if (erroP || erroS) return null;
+  return { catalogo, progressoes: progressoes ?? [], series: series ?? [] };
 }
 
-function fichaEncontro(snap) {
+// O snapshot não guarda o id do elemento: liga-se ao catálogo por nível, direção e ordem (são únicos).
+const elementoDoCatalogo = (e, catalogo) =>
+  catalogo.find((x) => x.nivel === e.nivel && x.direcao === e.direcao && x.ordem === e.ordem) ?? null;
+
+function progressoesDoSalto(e, dados) {
+  const cat = elementoDoCatalogo(e, dados.catalogo);
+  if (!cat) return [];
+  return dados.progressoes.filter((p) => p.elemento_id === cat.id).sort((a, b) => a.ordem - b.ordem);
+}
+
+// Quem pode escrever: o selecionador e o clube do ginasta (o servidor confirma a mesma regra).
+const podeEditarFicha = (snap) => ehAdmin() || (perfil?.clube != null && perfil.clube === snap.ginasta?.clube);
+
+// c: { id, ginasta_id, snap } — a convocatória e o snapshot da sua ficha.
+async function abrirFichaConvocatoria(c, voltar) {
+  const ecra = $("ecra-encontros");
+  ecra.replaceChildren(botaoEncontros("← Voltar", voltar), el("p", "A carregar…", "vazio"));
+  const dados = await carregarDadosFicha(c);
+  if (!dados) {
+    ecra.replaceChildren(botaoEncontros("← Voltar", voltar), el("p", "Não foi possível carregar a ficha.", "vazio"));
+    return;
+  }
+  const barra = [botaoEncontros("← Voltar", voltar)];
+  if (podeEditarFicha(c.snap)) barra.push(botaoEncontros("Editar progressões e séries", () => abrirEditorFicha(c, voltar)));
+  ecra.replaceChildren(...barra, fichaEncontro(c.snap, dados));
+}
+
+// Ecrã de escrita (só no ecrã, não se imprime): progressões por salto e as duas séries.
+async function abrirEditorFicha(c, voltar) {
+  const ecra = $("ecra-encontros");
+  ecra.replaceChildren(el("p", "A carregar…", "vazio"));
+  const dados = await carregarDadosFicha(c);
+  if (!dados) {
+    ecra.replaceChildren(botaoEncontros("← Voltar", voltar), el("p", "Não foi possível carregar a ficha.", "vazio"));
+    return;
+  }
+  const recarregar = () => abrirEditorFicha(c, voltar);
+  ecra.replaceChildren(
+    botaoEncontros("← Ficha", () => abrirFichaConvocatoria(c, voltar)),
+    el("h2", `Progressões e séries · ${c.snap.ginasta?.nome ?? "—"}`),
+    el("p", `${c.snap.encontro?.nome ?? "—"} · ${dataSimples(c.snap.encontro?.data)}`, "sub"),
+    editorProgressoes(c, dados, recarregar),
+    editorSeries(c, dados, recarregar),
+  );
+}
+
+function editorProgressoes(c, dados, recarregar) {
+  const cartaoP = cartao(
+    el("strong", "Progressões"),
+    el("p", "Texto livre, na ordem em que são escritas. Não há limite de progressões por salto.", "sub"),
+  );
+  const elementos = c.snap.elementos ?? [];
+  if (!elementos.length) {
+    cartaoP.append(el("p", "Sem saltos em aprendizagem nesta ficha, por isso não há progressões para escrever.", "vazio"));
+    return cartaoP;
+  }
+  for (const e of elementos) {
+    const cat = elementoDoCatalogo(e, dados.catalogo);
+    const bloco = el("div", null, "progressao-elemento");
+    bloco.append(el("h4", `${DIRECAO_TECNICA[e.direcao] ?? e.direcao} · ${e.codigo}`));
+    if (!cat) {
+      bloco.append(el("p", "Este elemento não existe no catálogo atual.", "vazio"));
+      cartaoP.append(bloco);
+      continue;
+    }
+    const lista = el("ol", null, "progressao-lista");
+    for (const p of progressoesDoSalto(e, dados)) lista.append(linhaProgressao(p, recarregar));
+    if (!lista.children.length) lista.append(el("li", "Sem progressões escritas.", "vazio"));
+
+    const form = el("form", null, "progressao-nova");
+    const inp = el("input");
+    inp.type = "text";
+    inp.maxLength = 300;
+    inp.placeholder = "Nova progressão";
+    inp.setAttribute("aria-label", `Nova progressão para ${e.codigo}`);
+    const btn = el("button", "Acrescentar");
+    btn.type = "submit";
+    btn.className = "secundario";
+    form.append(inp, btn);
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const texto = inp.value.trim();
+      if (!texto) {
+        avisoEncontros("Escreve a progressão antes de a acrescentar.", true);
+        return;
+      }
+      btn.disabled = true;
+      const { error } = await sb.rpc("adicionar_progressao", { p_ginasta_id: c.ginasta_id, p_elemento_id: cat.id, p_texto: texto });
+      btn.disabled = false;
+      if (error) {
+        avisoEncontros(error.message || "Não foi possível acrescentar a progressão.", true);
+        return;
+      }
+      await recarregar();
+    });
+    bloco.append(lista, form);
+    cartaoP.append(bloco);
+  }
+  return cartaoP;
+}
+
+function linhaProgressao(p, recarregar) {
+  const li = el("li");
+  li.append(el("span", p.texto));
+  if (p.extra) li.append(el("span", " (do selecionador)", "sub"));
+  const editar = botaoEncontros("Editar", () => {
+    const inp = el("input");
+    inp.type = "text";
+    inp.maxLength = 300;
+    inp.value = p.texto;
+    inp.setAttribute("aria-label", "Texto da progressão");
+    const guardar = botaoEncontros("Guardar", async () => {
+      const texto = inp.value.trim();
+      if (!texto) {
+        avisoEncontros("A progressão precisa de texto.", true);
+        return;
+      }
+      const { error } = await sb.rpc("editar_progressao", { p_id: p.id, p_texto: texto });
+      if (error) {
+        avisoEncontros(error.message || "Não foi possível guardar a progressão.", true);
+        return;
+      }
+      await recarregar();
+    }, "principal");
+    const cancelar = botaoEncontros("Cancelar", () => recarregar());
+    li.replaceChildren(inp, " ", guardar, " ", cancelar);
+    inp.focus();
+  });
+  const apagar = botaoEncontros("Apagar", async () => {
+    if (!window.confirm("Apagar esta progressão?")) return;
+    const { error } = await sb.rpc("apagar_progressao", { p_id: p.id });
+    if (error) {
+      avisoEncontros(error.message || "Não foi possível apagar a progressão.", true);
+      return;
+    }
+    await recarregar();
+  });
+  li.append(" ", editar, " ", apagar);
+  return li;
+}
+
+function editorSeries(c, dados, recarregar) {
+  const cartaoS = cartao(
+    el("strong", "Séries"),
+    el("p", "Duas séries de até 10 elementos, escolhidos de todo o catálogo. Uma posição em «—» fica vazia.", "sub"),
+  );
+  for (const numero of [1, 2]) {
+    const bloco = el("div", null, "serie-bloco");
+    bloco.append(el("h4", `Série ${numero}`));
+    const atuais = new Map(dados.series.filter((s) => s.numero === numero).map((s) => [s.posicao, s.elemento_id]));
+    const selects = [];
+    const grelha = el("div", null, "serie-grelha");
+    for (let pos = 1; pos <= 10; pos++) {
+      const rotulo = el("label", null, "serie-posicao");
+      rotulo.append(el("span", `${pos}.`));
+      const sel = el("select");
+      sel.append(new Option("—", ""));
+      for (const cat of dados.catalogo) {
+        sel.append(new Option(`${cat.codigo} · ${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.nivel}.º nível`, String(cat.id)));
+      }
+      sel.value = atuais.has(pos) ? String(atuais.get(pos)) : "";
+      rotulo.append(sel);
+      grelha.append(rotulo);
+      selects.push(sel);
+    }
+    const guardar = botaoEncontros(`Guardar série ${numero}`, async () => {
+      const ids = selects.map((s) => (s.value ? Number(s.value) : null));
+      guardar.disabled = true;
+      const { error } = await sb.rpc("guardar_serie", { p_convocatoria_id: c.id, p_numero: numero, p_elementos: ids });
+      guardar.disabled = false;
+      if (error) {
+        avisoEncontros(error.message || "Não foi possível guardar a série.", true);
+        return;
+      }
+      await recarregar();
+      avisoEncontros(`Série ${numero} guardada.`);
+    }, "principal");
+    bloco.append(grelha, guardar);
+    cartaoS.append(bloco);
+  }
+  return cartaoS;
+}
+
+// Ficha impressível: saltos em aprendizagem (B e C) da última avaliação, com as progressões escritas,
+// as duas séries (ou linhas em branco) e espaço para as ligações e as observações.
+function fichaEncontro(snap, dados) {
   const enc = snap.encontro ?? {};
   const gin = snap.ginasta ?? {};
   const folha = el("article", null, "ficha-encontro");
@@ -2922,11 +3128,13 @@ function fichaEncontro(snap) {
     t.querySelector("thead").append(cab);
     for (const e of elementos) {
       const linha = el("tr");
+      const progressoes = el("td", null, "celula-branca");
+      for (const p of progressoesDoSalto(e, dados)) progressoes.append(el("div", `${p.ordem}. ${p.texto}`));
       linha.append(
         el("td", DIRECAO_TECNICA[e.direcao] ?? e.direcao),
         el("td", e.codigo),
         el("td", e.marca, "ficha-marca"),
-        el("td", null, "celula-branca"),
+        progressoes,
         el("td", null, "celula-branca"),
       );
       t.querySelector("tbody").append(linha);
@@ -2938,8 +3146,8 @@ function fichaEncontro(snap) {
   }
 
   folha.append(el("h3", "Ligações (2 a 4 elementos seguidos)"), linhasEmBranco(3));
-  folha.append(el("h3", "Série 1 (10 elementos)"), linhasNumeradas(10));
-  folha.append(el("h3", "Série 2 (10 elementos)"), linhasNumeradas(10));
+  folha.append(el("h3", "Série 1 (10 elementos)"), linhasSerie(1, dados));
+  folha.append(el("h3", "Série 2 (10 elementos)"), linhasSerie(2, dados));
   folha.append(el("h3", "Observações"), linhasEmBranco(4));
 
   const imprimir = botaoEncontros("Imprimir", () => window.print(), "principal");
@@ -2953,11 +3161,15 @@ function linhasEmBranco(n) {
   return bloco;
 }
 
-function linhasNumeradas(n) {
+// As dez posições de uma série: o elemento escrito pelo treinador, ou a linha em branco.
+function linhasSerie(numero, dados) {
   const bloco = el("div");
-  for (let i = 1; i <= n; i++) {
+  const porPosicao = new Map(dados.series.filter((s) => s.numero === numero).map((s) => [s.posicao, s.elemento_id]));
+  for (let pos = 1; pos <= 10; pos++) {
     const linha = el("div", null, "linha-numerada");
-    linha.append(el("span", String(i)), el("span"));
+    const id = porPosicao.get(pos);
+    const cat = id != null ? dados.catalogo.find((x) => x.id === id) : null;
+    linha.append(el("span", String(pos)), el("span", cat ? `${cat.codigo} · ${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao}` : null));
     bloco.append(linha);
   }
   return bloco;
