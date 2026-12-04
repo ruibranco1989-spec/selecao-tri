@@ -571,6 +571,16 @@ img.menu-icone { object-fit: contain; }
 }
 .form-tri { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 14px; }
 .form-tri .largo { grid-column: 1 / -1; }
+/* Propostas de novo ginasta: em PC, grelha de 12 colunas (ver o desenho); em telemóvel, uma coluna */
+.form-ginasta { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 14px; }
+.form-ginasta > * { min-width: 0; }
+.form-ginasta .largo { grid-column: 1 / -1; }
+@media (min-width: 1000px) {
+  .form-ginasta { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .form-ginasta .c3 { grid-column: span 3; }
+  .form-ginasta .c4 { grid-column: span 4; }
+  .form-ginasta .c6 { grid-column: span 6; }
+}
 
 /* ===== Plantel: aba lateral com uma página por clube ===== */
 .clube-logo-pequeno { width: 28px; height: 28px; object-fit: contain; vertical-align: middle; margin-right: 8px; }
@@ -1862,7 +1872,7 @@ async function abrirFicha(i, aviso) {
       .eq("id", i.id)
       .single(),
     sb.from("ginastas")
-      .select("nome, genero, categoria_sporttech, observacoes, data_nascimento, foto_path, confirmado_ano, treinador_id, numero_filiado, licenca_fig, anos_pratica, participacoes_distritais, participacoes_nacionais, participacoes_internacionais, clubes(nome), resultados(*)")
+      .select("nome, primeiro_nome, ultimo_nome, genero, categoria_sporttech, observacoes, data_nascimento, foto_path, confirmado_ano, treinador_id, numero_filiado, licenca_fig, inicio_modalidade, participacoes_cmgi, participacoes_ce, participacoes_cm, participacoes_distritais, participacoes_nacionais, clubes(nome), resultados(*)")
       .eq("id", i.ginastas.id)
       .single(),
     sb.from("treinadores").select(SELECT_TREINADOR).eq("clube", i.ginastas.clube).order("nome_completo"),
@@ -1907,6 +1917,13 @@ function formularioDados(g, insc, requisitos) {
   inNome.type = "text";
   inNome.required = true;
   inNome.value = g.nome;
+  const inPrimeiro = el("input");
+  inPrimeiro.type = "text";
+  inPrimeiro.value = g.primeiro_nome ?? "";
+  const inUltimo = el("input");
+  inUltimo.type = "text";
+  inUltimo.value = g.ultimo_nome ?? "";
+  ligarNomes(inNome, inPrimeiro, inUltimo);
   const selGenero = selectComValor(["Feminino", "Masculino"], g.genero, "Género");
   const inNasc = el("input");
   inNasc.type = "date";
@@ -1917,10 +1934,12 @@ function formularioDados(g, insc, requisitos) {
   const inLicenca = el("input");
   inLicenca.type = "text";
   inLicenca.value = g.licenca_fig ?? "";
-  const inAnos = numeroInput(g.anos_pratica, 0, 60);
+  const inInicio = numeroInput(g.inicio_modalidade, 1950, anoAtual());
+  const inCmgi = numeroInput(g.participacoes_cmgi, 0);
+  const inCe = numeroInput(g.participacoes_ce, 0);
+  const inCm = numeroInput(g.participacoes_cm, 0);
   const inDist = numeroInput(g.participacoes_distritais, 0);
   const inNac = numeroInput(g.participacoes_nacionais, 0);
-  const inInt = numeroInput(g.participacoes_internacionais, 0);
   const inFoto = el("input");
   inFoto.type = "file";
   inFoto.accept = "image/*";
@@ -1937,14 +1956,18 @@ function formularioDados(g, insc, requisitos) {
   cancelar.addEventListener("click", () => preencherFicha(g, insc, requisitos));
   form.append(
     campo("Nome completo", inNome),
+    campo("1.º nome", inPrimeiro),
+    campo("Último nome", inUltimo),
     campo("Género", selGenero),
     campo("Data de nascimento", inNasc),
     campo("Nº de filiado", inFiliado),
     campo("Nº licença FIG", inLicenca),
-    campo("Anos de prática", inAnos),
+    campo("Ano de início na modalidade", inInicio),
+    campo("Participações CMGI", inCmgi),
+    campo("Participações CE", inCe),
+    campo("Participações CM", inCm),
     campo("Participações distritais", inDist),
     campo("Participações nacionais", inNac),
-    campo("Participações internacionais", inInt),
     campo("Foto", inFoto),
     campoObs,
     msg,
@@ -1961,12 +1984,19 @@ function formularioDados(g, insc, requisitos) {
       return;
     }
     const valorOpcional = (c) => (c.value.trim() === "" ? null : Number(c.value));
-    const anos = valorOpcional(inAnos);
+    const inicio = valorOpcional(inInicio);
+    const cmgi = valorOpcional(inCmgi);
+    const ce = valorOpcional(inCe);
+    const cm = valorOpcional(inCm);
     const dist = valorOpcional(inDist);
     const nac = valorOpcional(inNac);
-    const intl = valorOpcional(inInt);
-    if ([anos, dist, nac, intl].some((v) => v !== null && (!Number.isInteger(v) || v < 0))) {
+    if ([inicio, cmgi, ce, cm, dist, nac].some((v) => v !== null && (!Number.isInteger(v) || v < 0))) {
       msg.textContent = "Os números têm de ser inteiros e não negativos.";
+      msg.classList.add("erro");
+      return;
+    }
+    if (inicio !== null && (inicio < 1950 || inicio > anoAtual())) {
+      msg.textContent = `O ano de início na modalidade tem de estar entre 1950 e ${anoAtual()}.`;
       msg.classList.add("erro");
       return;
     }
@@ -1991,11 +2021,15 @@ function formularioDados(g, insc, requisitos) {
       data_nascimento: inNasc.value || null,
       numero_filiado: inFiliado.value.trim() || null,
       licenca_fig: inLicenca.value.trim() || null,
-      anos_pratica: anos,
+      inicio_modalidade: inicio,
+      participacoes_cmgi: cmgi,
+      participacoes_ce: ce,
+      participacoes_cm: cm,
       participacoes_distritais: dist,
       participacoes_nacionais: nac,
-      participacoes_internacionais: intl,
       observacoes: txtObs.value.trim() || null,
+      primeiro_nome: inPrimeiro.value.trim() || null,
+      ultimo_nome: inUltimo.value.trim() || null,
     };
     const { error: eDados } = await sb.rpc("atualizar_ficha_ginasta", {
       p_id: g.id,
@@ -2004,11 +2038,15 @@ function formularioDados(g, insc, requisitos) {
       p_data_nascimento: dados.data_nascimento,
       p_numero_filiado: dados.numero_filiado,
       p_licenca_fig: dados.licenca_fig,
-      p_anos_pratica: dados.anos_pratica,
+      p_inicio_modalidade: dados.inicio_modalidade,
+      p_participacoes_cmgi: dados.participacoes_cmgi,
+      p_participacoes_ce: dados.participacoes_ce,
+      p_participacoes_cm: dados.participacoes_cm,
       p_participacoes_distritais: dados.participacoes_distritais,
       p_participacoes_nacionais: dados.participacoes_nacionais,
-      p_participacoes_internacionais: dados.participacoes_internacionais,
       p_observacoes: dados.observacoes,
+      p_primeiro_nome: dados.primeiro_nome,
+      p_ultimo_nome: dados.ultimo_nome,
     });
     let erro = eDados;
     if (!erro && fotoNova) {
@@ -2077,18 +2115,22 @@ function preencherFicha(g, insc, requisitos, aviso) {
   }
   corpo.append(dadosLista([
     ["Nome completo", g.nome],
+    ["1.º nome", g.primeiro_nome],
+    ["Último nome", g.ultimo_nome],
     ["Data de nascimento", g.data_nascimento ? dataCurta(g.data_nascimento) : null],
     ["Nº de filiado", g.numero_filiado],
     ["Nº licença FIG", g.licenca_fig],
+    ["Ano de início na modalidade", g.inicio_modalidade],
+    ["Participações CMGI", g.participacoes_cmgi],
+    ["Participações CE", g.participacoes_ce],
+    ["Participações CM", g.participacoes_cm],
   ]));
 
   corpo.append(el("h3", "Informação técnica"));
   corpo.append(dadosLista([
     ["Escalão", insc.escalao],
-    ["Anos de prática", g.anos_pratica != null ? `${g.anos_pratica} anos` : null],
     ["Participações distritais", g.participacoes_distritais],
     ["Participações nacionais", g.participacoes_nacionais],
-    ["Participações internacionais", g.participacoes_internacionais],
   ]));
   if (temNiveis()) {
     corpo.append(el("h3", "Nível"));
@@ -3326,6 +3368,16 @@ function detalhesProposta(p) {
   if (p.tipo === "novo_ginasta") {
     const mods = (p.modalidades ?? []).map((m) => `${m.modalidade} (${m.escalao})`).join(", ");
     frag.append(el("div", `${p.genero} · nascido(a) em ${dataCurta(p.data_nascimento)} · ${mods}`, "sub"));
+    if (p.primeiro_nome) frag.append(el("div", `Nome a usar: ${p.primeiro_nome} ${p.ultimo_nome ?? ""}`.trim(), "sub"));
+    const dadosPessoais = [
+      `Filiado ${p.numero_filiado ?? "—"}`,
+      `Licença FIG ${p.licenca_fig ?? "—"}`,
+      `Início ${p.inicio_modalidade ?? "—"}`,
+      `CMGI ${p.participacoes_cmgi ?? "—"}`,
+      `CE ${p.participacoes_ce ?? "—"}`,
+      `CM ${p.participacoes_cm ?? "—"}`,
+    ];
+    frag.append(el("div", dadosPessoais.join(" · "), "sub"));
     if (p.observacoes) frag.append(el("div", p.observacoes, "sub"));
   }
   return frag;
@@ -3340,21 +3392,64 @@ function estadoProposta(p) {
   return frag;
 }
 
+// Primeiro e último nome a partir do nome completo (primeiro e último pedaço).
+function partesNome(nome) {
+  const pedacos = String(nome ?? "").trim().split(/\s+/).filter(Boolean);
+  if (pedacos.length === 0) return { primeiro: "", ultimo: "" };
+  return { primeiro: pedacos[0], ultimo: pedacos[pedacos.length - 1] };
+}
+
+// Ao escrever o nome completo, o 1.º e o último nome acompanham-no.
+// Um campo já alterado à mão deixa de ser atualizado.
+function ligarNomes(inNome, inPrimeiro, inUltimo) {
+  let anterior = inNome.value;
+  inNome.addEventListener("input", () => {
+    const antes = partesNome(anterior);
+    const depois = partesNome(inNome.value);
+    if (inPrimeiro.value === antes.primeiro) inPrimeiro.value = depois.primeiro;
+    if (inUltimo.value === antes.ultimo) inUltimo.value = depois.ultimo;
+    anterior = inNome.value;
+  });
+}
+
 function cartaoNovoGinasta() {
   const c = cartao(el("strong", "Propor novo ginasta"));
   c.append(el("p", "Fica pendente até o selecionador o confirmar.", "sub"));
 
-  const form = el("form");
+  const form = el("form", null, "form-ginasta");
   const inNome = el("input");
   inNome.type = "text";
   inNome.required = true;
   inNome.maxLength = 120;
+  const inPrimeiro = el("input");
+  inPrimeiro.type = "text";
+  inPrimeiro.required = true;
+  inPrimeiro.maxLength = 60;
+  const inUltimo = el("input");
+  inUltimo.type = "text";
+  inUltimo.required = true;
+  inUltimo.maxLength = 60;
+  ligarNomes(inNome, inPrimeiro, inUltimo);
   const selGenero = el("select");
   selGenero.required = true;
   selGenero.append(opcao("", "— escolher —"), opcao("Feminino", "Feminino"), opcao("Masculino", "Masculino"));
   const inNasc = el("input");
   inNasc.type = "date";
   inNasc.required = true;
+  const inFiliado = el("input");
+  inFiliado.type = "text";
+  inFiliado.required = true;
+  const inLicenca = el("input");
+  inLicenca.type = "text";
+  inLicenca.required = true;
+  const inInicio = numeroInput(null, 1950, anoAtual());
+  inInicio.required = true;
+  const inCmgi = numeroInput(null, 0);
+  inCmgi.required = true;
+  const inCe = numeroInput(null, 0);
+  inCe.required = true;
+  const inCm = numeroInput(null, 0);
+  inCm.required = true;
   const taObs = el("textarea");
   taObs.rows = 2;
   const inFoto = el("input");
@@ -3381,13 +3476,29 @@ function cartaoNovoGinasta() {
   btn.style.marginTop = "12px";
   const msg = el("div", null, "msg");
 
+  const celula = (rotulo, elemento, classe) => {
+    const w = campo(rotulo, elemento);
+    w.classList.add(classe);
+    return w;
+  };
+  btn.classList.add("c6");
+  btn.style.justifySelf = "end";
+  msg.classList.add("largo");
   form.append(
-    campo("Nome completo", inNome),
-    campo("Género", selGenero),
-    campo("Data de nascimento", inNasc),
-    campo("Observações (opcional)", taObs),
-    campo("Modalidades e escalão", grupoMod),
-    campo("Foto (opcional)", inFoto),
+    celula("Nome completo", inNome, "c6"),
+    celula("Género", selGenero, "c3"),
+    celula("Data de nascimento", inNasc, "c3"),
+    celula("1.º nome", inPrimeiro, "c6"),
+    celula("Último nome", inUltimo, "c6"),
+    celula("Nº de filiado", inFiliado, "c4"),
+    celula("Nº licença FIG", inLicenca, "c4"),
+    celula("Ano de início na modalidade", inInicio, "c4"),
+    celula("Participações CMGI", inCmgi, "c4"),
+    celula("Participações CE", inCe, "c4"),
+    celula("Participações CM", inCm, "c4"),
+    celula("Modalidades e escalão", grupoMod, "largo"),
+    celula("Observações (opcional)", taObs, "largo"),
+    celula("Foto (opcional)", inFoto, "c6"),
     btn,
     msg,
   );
@@ -3396,6 +3507,30 @@ function cartaoNovoGinasta() {
     ev.preventDefault();
     msg.textContent = "";
     msg.className = "msg";
+    const numeroOpcional = (c) => (c.value.trim() === "" ? null : Number(c.value));
+    const filiado = inFiliado.value.trim();
+    const licenca = inLicenca.value.trim();
+    const inicio = numeroOpcional(inInicio);
+    const cmgi = numeroOpcional(inCmgi);
+    const ce = numeroOpcional(inCe);
+    const cm = numeroOpcional(inCm);
+    const primeiroNome = inPrimeiro.value.trim();
+    const ultimoNome = inUltimo.value.trim();
+    if (!primeiroNome || !ultimoNome || !filiado || !licenca || [inicio, cmgi, ce, cm].some((v) => v === null)) {
+      msg.textContent = "Preenche os nomes a usar, o nº de filiado, o nº de licença FIG, o ano de início e as participações CMGI, CE e CM.";
+      msg.classList.add("erro");
+      return;
+    }
+    if ([cmgi, ce, cm].some((v) => !Number.isInteger(v) || v < 0) || !Number.isInteger(inicio)) {
+      msg.textContent = "Os números têm de ser inteiros e não negativos.";
+      msg.classList.add("erro");
+      return;
+    }
+    if (inicio < 1950 || inicio > anoAtual()) {
+      msg.textContent = `O ano de início na modalidade tem de estar entre 1950 e ${anoAtual()}.`;
+      msg.classList.add("erro");
+      return;
+    }
     const mods = linhasMod.filter((l) => l.chk.checked).map((l) => ({ modalidade: l.codigo, escalao: l.sel.value }));
     if (mods.length === 0 || mods.some((x) => !x.escalao)) {
       msg.textContent = "Escolhe pelo menos uma modalidade, com escalão.";
@@ -3426,6 +3561,14 @@ function cartaoNovoGinasta() {
       observacoes: taObs.value.trim() || null,
       foto_path,
       modalidades: mods,
+      primeiro_nome: primeiroNome,
+      ultimo_nome: ultimoNome,
+      numero_filiado: filiado,
+      licenca_fig: licenca,
+      inicio_modalidade: inicio,
+      participacoes_cmgi: cmgi,
+      participacoes_ce: ce,
+      participacoes_cm: cm,
     });
     btn.disabled = false;
     if (error) {
