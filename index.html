@@ -402,6 +402,13 @@
   .progressao-nova { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .progressao-nova input { flex: 1 1 14rem; }
   .serie-bloco { border-top: 1px solid var(--line); padding: 10px 0; }
+  .obs-nova { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+  .obs-nova input[type="text"] { flex: 1 1 16rem; }
+  .obs-lista { padding-left: 1.2rem; }
+  .obs-lista li { margin: 4px 0; }
+  .obs-encontro h4 { margin: 14px 0 4px; font-size: .95rem; }
+  .obs-serie { margin-top: 8px; }
+  .obs-serie p { margin: 4px 0; font-size: .95rem; }
   .serie-grelha { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 12px; margin-bottom: 10px; }
   .serie-posicao { display: flex; gap: 8px; align-items: center; }
   .serie-posicao span { min-width: 1.6rem; color: var(--muted); }
@@ -2912,13 +2919,25 @@ async function carregarConvocatorias() {
 async function carregarDadosFicha(c) {
   const catalogo = await carregarElementosTecnicos();
   if (!catalogo) return null;
-  const [{ data: progressoes, error: erroP }, { data: series, error: erroS }] = await Promise.all([
+  const [{ data: progressoes, error: erroP }, { data: series, error: erroS }, { data: observacoes, error: erroO }, { data: avaliacoes, error: erroA }] = await Promise.all([
     sb.from("progressoes").select("id, elemento_id, ordem, texto, extra").eq("ginasta_id", c.ginasta_id),
     sb.from("series").select("numero, posicao, elemento_id").eq("convocatoria_id", c.id),
+    sb.from("observacoes").select("id, alvo, elemento_id, serie_numero, texto, visibilidade, criado_em").eq("convocatoria_id", c.id).order("criado_em"),
+    sb.from("avaliacoes_tecnicas").select("id, data, origem, criado_em, encontro_id, marcas_tecnicas(elemento_id, marca)").eq("ginasta_id", c.ginasta_id),
   ]);
-  if (erroP || erroS) return null;
-  return { catalogo, progressoes: progressoes ?? [], series: series ?? [] };
+  if (erroP || erroS || erroO || erroA) return null;
+  return {
+    catalogo,
+    progressoes: progressoes ?? [],
+    series: series ?? [],
+    observacoes: observacoes ?? [],
+    avaliacoes: ordenarAvaliacoes(avaliacoes ?? []),
+  };
 }
+
+// Mais recente primeiro. A última avaliação é a que conta, como na base de dados.
+const ordenarAvaliacoes = (lista) =>
+  [...lista].sort((a, b) => (a.data === b.data ? (b.criado_em > a.criado_em ? 1 : -1) : (b.data > a.data ? 1 : -1)));
 
 // O snapshot não guarda o id do elemento: liga-se ao catálogo por nível, direção e ordem (são únicos).
 const elementoDoCatalogo = (e, catalogo) =>
@@ -2942,7 +2961,7 @@ async function abrirFichaConvocatoria(c, voltar) {
     ecra.replaceChildren(botaoEncontros("← Voltar", voltar), el("p", "Não foi possível carregar a ficha.", "vazio"));
     return;
   }
-  const barra = [botaoEncontros("← Voltar", voltar)];
+  const barra = [botaoEncontros("← Voltar", voltar), botaoEncontros("Evolução do ginasta", () => abrirEvolucao(c, voltar))];
   if (podeEditarFicha(c.snap)) barra.push(botaoEncontros("Editar progressões e séries", () => abrirEditorFicha(c, voltar)));
   ecra.replaceChildren(...barra, fichaEncontro(c.snap, dados));
 }
@@ -2957,12 +2976,14 @@ async function abrirEditorFicha(c, voltar) {
     return;
   }
   const recarregar = () => abrirEditorFicha(c, voltar);
+  // Observações e mudanças de marca são só do selecionador.
+  const secoes = [editorProgressoes(c, dados, recarregar), editorSeries(c, dados, recarregar)];
+  if (ehAdmin()) secoes.push(editorObservacoes(c, dados, recarregar), editorMarcasEncontro(c, dados, recarregar));
   ecra.replaceChildren(
     botaoEncontros("← Ficha", () => abrirFichaConvocatoria(c, voltar)),
     el("h2", `Progressões e séries · ${c.snap.ginasta?.nome ?? "—"}`),
     el("p", `${c.snap.encontro?.nome ?? "—"} · ${dataSimples(c.snap.encontro?.data)}`, "sub"),
-    editorProgressoes(c, dados, recarregar),
-    editorSeries(c, dados, recarregar),
+    ...secoes,
   );
 }
 
@@ -3130,12 +3151,17 @@ function fichaEncontro(snap, dados) {
       const linha = el("tr");
       const progressoes = el("td", null, "celula-branca");
       for (const p of progressoesDoSalto(e, dados)) progressoes.append(el("div", `${p.ordem}. ${p.texto}`));
+      const catSalto = elementoDoCatalogo(e, dados.catalogo);
+      const observacoesSalto = el("td", null, "celula-branca");
+      for (const o of dados.observacoes) {
+        if (o.alvo === "elemento" && catSalto && o.elemento_id === catSalto.id) observacoesSalto.append(el("div", textoObservacaoFicha(o)));
+      }
       linha.append(
         el("td", DIRECAO_TECNICA[e.direcao] ?? e.direcao),
         el("td", e.codigo),
-        el("td", e.marca, "ficha-marca"),
+        celulaMarcaFicha(e, catSalto, dados),
         progressoes,
-        el("td", null, "celula-branca"),
+        observacoesSalto,
       );
       t.querySelector("tbody").append(linha);
     }
@@ -3146,9 +3172,13 @@ function fichaEncontro(snap, dados) {
   }
 
   folha.append(el("h3", "Ligações (2 a 4 elementos seguidos)"), linhasEmBranco(3));
-  folha.append(el("h3", "Série 1 (10 elementos)"), linhasSerie(1, dados));
-  folha.append(el("h3", "Série 2 (10 elementos)"), linhasSerie(2, dados));
-  folha.append(el("h3", "Observações"), linhasEmBranco(4));
+  folha.append(el("h3", "Série 1 (10 elementos)"), linhasSerie(1, dados), observacoesSerie(1, dados));
+  folha.append(el("h3", "Série 2 (10 elementos)"), linhasSerie(2, dados), observacoesSerie(2, dados));
+  folha.append(el("h3", "Observações"));
+  for (const o of dados.observacoes) {
+    if (o.alvo === "geral") folha.append(el("p", textoObservacaoFicha(o)));
+  }
+  folha.append(linhasEmBranco(4));
 
   const imprimir = botaoEncontros("Imprimir", () => window.print(), "principal");
   folha.append(imprimir);
@@ -3173,6 +3203,313 @@ function linhasSerie(numero, dados) {
     bloco.append(linha);
   }
   return bloco;
+}
+
+// ---------- Observações, mudanças de marca e evolução (fase 3) ----------
+
+const textoObservacaoFicha = (o) => (o.visibilidade === "privada" ? `${o.texto} (privada)` : o.texto);
+
+// Marca da ficha: a da última avaliação, que depois do encontro é o resultado final do processo.
+// Se mudou desde a convocatória, a célula indica a marca que tinha (a convocatória fica como registo).
+function celulaMarcaFicha(e, cat, dados) {
+  const ultima = dados.avaliacoes[0];
+  let final = e.marca;
+  if (ultima && cat) {
+    final = (ultima.marcas_tecnicas ?? []).find((m) => m.elemento_id === cat.id)?.marca ?? SEM_MARCA;
+  }
+  const celula = el("td", final, "ficha-marca");
+  if (final !== e.marca) celula.append(el("div", `era ${e.marca}`, "sub"));
+  return celula;
+}
+
+function rotuloAlvoObservacao(o, dados) {
+  if (o.alvo === "serie") return `Série ${o.serie_numero}`;
+  if (o.alvo === "elemento") {
+    const cat = dados.catalogo.find((x) => x.id === o.elemento_id);
+    return cat ? `${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.codigo}` : "Salto";
+  }
+  return "Geral";
+}
+
+// Observações do selecionador: por salto (só os saltos da ficha), por série ou gerais.
+function editorObservacoes(c, dados, recarregar) {
+  const cartaoO = cartao(
+    el("strong", "Observações"),
+    el("p", "«Clube» é visível pelo clube. «Privada» fica só para o selecionador e não sai na ficha do clube.", "sub"),
+  );
+
+  const form = el("form", null, "obs-nova");
+  const sAlvo = el("select");
+  for (const [valor, rotulo] of [["elemento", "Salto"], ["serie", "Série"], ["geral", "Geral"]]) sAlvo.append(new Option(rotulo, valor));
+  const sElemento = el("select");
+  sElemento.append(new Option("—", ""));
+  for (const e of c.snap.elementos ?? []) {
+    const cat = elementoDoCatalogo(e, dados.catalogo);
+    if (cat) sElemento.append(new Option(`${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.codigo}`, String(cat.id)));
+  }
+  const sSerie = el("select");
+  sSerie.append(new Option("Série 1", "1"), new Option("Série 2", "2"));
+  const sVisibilidade = el("select");
+  sVisibilidade.append(new Option("Clube", "clube"), new Option("Privada", "privada"));
+  const inTexto = el("input");
+  inTexto.type = "text";
+  inTexto.maxLength = 500;
+  inTexto.setAttribute("aria-label", "Texto da observação");
+  const btn = el("button", "Acrescentar observação");
+  btn.type = "submit";
+  btn.className = "secundario";
+  const wElemento = campo("Salto", sElemento);
+  const wSerie = campo("Série", sSerie);
+  const atualizarAlvo = () => {
+    wElemento.hidden = sAlvo.value !== "elemento";
+    wSerie.hidden = sAlvo.value !== "serie";
+  };
+  sAlvo.addEventListener("change", atualizarAlvo);
+  atualizarAlvo();
+  form.append(campo("Onde", sAlvo), wElemento, wSerie, campo("Visibilidade", sVisibilidade), campo("Texto", inTexto), btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const alvo = sAlvo.value;
+    btn.disabled = true;
+    const { error } = await sb.rpc("registar_observacao", {
+      p_convocatoria_id: c.id,
+      p_alvo: alvo,
+      p_elemento_id: alvo === "elemento" && sElemento.value ? Number(sElemento.value) : null,
+      p_serie_numero: alvo === "serie" ? Number(sSerie.value) : null,
+      p_texto: inTexto.value.trim(),
+      p_visibilidade: sVisibilidade.value,
+    });
+    btn.disabled = false;
+    if (error) {
+      avisoEncontros(error.message || "Não foi possível guardar a observação.", true);
+      return;
+    }
+    await recarregar();
+    avisoEncontros("Observação guardada.");
+  });
+
+  const lista = el("ul", null, "obs-lista");
+  for (const o of dados.observacoes) lista.append(linhaObservacao(o, dados, recarregar));
+  if (!lista.children.length) lista.append(el("li", "Ainda sem observações.", "vazio"));
+  cartaoO.append(form, lista);
+  return cartaoO;
+}
+
+function linhaObservacao(o, dados, recarregar) {
+  const li = el("li");
+  li.append(el("strong", rotuloAlvoObservacao(o, dados)), " · ", el("span", o.visibilidade === "privada" ? "privada" : "clube", "sub"), " — ", el("span", o.texto));
+  const editar = botaoEncontros("Editar", () => {
+    const inp = el("input");
+    inp.type = "text";
+    inp.maxLength = 500;
+    inp.value = o.texto;
+    inp.setAttribute("aria-label", "Texto da observação");
+    const vis = el("select");
+    vis.append(new Option("Clube", "clube"), new Option("Privada", "privada"));
+    vis.value = o.visibilidade;
+    vis.setAttribute("aria-label", "Visibilidade");
+    const guardar = botaoEncontros("Guardar", async () => {
+      const texto = inp.value.trim();
+      if (!texto) {
+        avisoEncontros("A observação precisa de texto.", true);
+        return;
+      }
+      const { error } = await sb.rpc("editar_observacao", { p_id: o.id, p_texto: texto, p_visibilidade: vis.value });
+      if (error) {
+        avisoEncontros(error.message || "Não foi possível guardar a observação.", true);
+        return;
+      }
+      await recarregar();
+    }, "principal");
+    const cancelar = botaoEncontros("Cancelar", () => recarregar());
+    li.replaceChildren(inp, " ", vis, " ", guardar, " ", cancelar);
+    inp.focus();
+  });
+  const apagar = botaoEncontros("Apagar", async () => {
+    if (!window.confirm("Apagar esta observação?")) return;
+    const { error } = await sb.rpc("apagar_observacao", { p_id: o.id });
+    if (error) {
+      avisoEncontros(error.message || "Não foi possível apagar a observação.", true);
+      return;
+    }
+    await recarregar();
+  });
+  li.append(" ", editar, " ", apagar);
+  return li;
+}
+
+// Mudanças de marca no encontro: só sobem, e só a partir da última avaliação. Cria uma avaliação de origem
+// «encontro». A ficha já convocada não muda.
+function editorMarcasEncontro(c, dados, recarregar) {
+  const cartaoM = cartao(
+    el("strong", "Marcas no encontro"),
+    el("p", "Só se sobe a marca: C para B ou A, B para A. Os saltos que não mudam ficam como estavam.", "sub"),
+  );
+  const ultima = dados.avaliacoes[0] ?? null;
+  if (!ultima) {
+    cartaoM.append(el("p", "O ginasta ainda não tem avaliação técnica.", "vazio"));
+    return cartaoM;
+  }
+  const marcas = new Map((ultima.marcas_tecnicas ?? []).map((m) => [m.elemento_id, m.marca]));
+  const aprendizagem = dados.catalogo.filter((x) => marcas.get(x.id) === "B" || marcas.get(x.id) === "C");
+  if (!aprendizagem.length) {
+    cartaoM.append(el("p", "Não há saltos em aprendizagem (B ou C) na última avaliação.", "vazio"));
+    return cartaoM;
+  }
+  const escolhas = [];
+  const lista = el("div", null, "marcas-encontro");
+  for (const cat of aprendizagem) {
+    const atual = marcas.get(cat.id);
+    const sel = el("select");
+    sel.setAttribute("aria-label", `Nova marca de ${cat.codigo}`);
+    sel.append(new Option(`Manter ${atual}`, ""));
+    if (atual === "C") sel.append(new Option("Subir para B", "B"));
+    sel.append(new Option("Subir para A", "A"));
+    lista.append(campo(`${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.codigo} (${atual})`, sel));
+    escolhas.push([cat.id, sel]);
+  }
+  const guardar = botaoEncontros("Guardar mudanças de marca", async () => {
+    const pedido = {};
+    for (const [id, sel] of escolhas) if (sel.value) pedido[String(id)] = sel.value;
+    const n = Object.keys(pedido).length;
+    if (!n) {
+      avisoEncontros("Não há mudanças de marca para guardar.", true);
+      return;
+    }
+    if (!window.confirm(`Guardar ${n} mudança${n === 1 ? "" : "s"} de marca? Fica como avaliação deste encontro.`)) return;
+    guardar.disabled = true;
+    const { error } = await sb.rpc("mudar_marcas_encontro", { p_convocatoria_id: c.id, p_marcas: pedido });
+    guardar.disabled = false;
+    if (error) {
+      avisoEncontros(error.message || "Não foi possível guardar as marcas.", true);
+      return;
+    }
+    await recarregar();
+    avisoEncontros("Mudanças de marca guardadas.");
+  }, "principal");
+  cartaoM.append(lista, guardar);
+  return cartaoM;
+}
+
+// Observações de uma série: por baixo das dez posições da série, na ficha.
+function observacoesSerie(numero, dados) {
+  const bloco = el("div", null, "obs-serie");
+  for (const o of dados.observacoes) {
+    if (o.alvo === "serie" && o.serie_numero === numero) bloco.append(el("p", textoObservacaoFicha(o)));
+  }
+  return bloco;
+}
+
+// Evolução do ginasta: o percurso de cada salto nas avaliações e as observações de todos os encontros.
+// O clube recebe só as observações «clube» (a base de dados filtra as privadas).
+async function carregarEvolucao(c) {
+  const catalogo = await carregarElementosTecnicos();
+  if (!catalogo) return null;
+  const [{ data: avaliacoes, error: erroA }, { data: convocatorias, error: erroC }] = await Promise.all([
+    sb.from("avaliacoes_tecnicas").select("id, data, origem, criado_em, encontro_id, marcas_tecnicas(elemento_id, marca)").eq("ginasta_id", c.ginasta_id),
+    sb.from("convocatorias").select("id, encontro_id, encontros(nome, data, local)").eq("ginasta_id", c.ginasta_id),
+  ]);
+  if (erroA || erroC) return null;
+  const ids = (convocatorias ?? []).map((x) => x.id);
+  let observacoes = [];
+  if (ids.length) {
+    const { data, error } = await sb.from("observacoes")
+      .select("id, convocatoria_id, alvo, elemento_id, serie_numero, texto, visibilidade, criado_em")
+      .in("convocatoria_id", ids)
+      .order("criado_em");
+    if (error) return null;
+    observacoes = data ?? [];
+  }
+  return {
+    catalogo,
+    avaliacoes: ordenarAvaliacoes(avaliacoes ?? []).reverse(),
+    convocatorias: convocatorias ?? [],
+    observacoes,
+  };
+}
+
+const rotuloOrigemEvolucao = (av, dados) => {
+  if (av.origem === "proposta") return "Proposta";
+  if (av.origem === "encontro") {
+    const nome = dados.convocatorias.find((x) => x.encontro_id === av.encontro_id)?.encontros?.nome;
+    return nome ?? "Encontro";
+  }
+  return "Revisão";
+};
+
+// Por salto: a marca em cada avaliação, desde a primeira vez que o salto aparece.
+function secaoPercursoSaltos(dados) {
+  const cartaoP = cartao(
+    el("strong", "Saltos"),
+    el("p", "Marca em cada avaliação, da mais antiga para a mais recente. «—» quer dizer que ainda não executa.", "sub"),
+  );
+  const linhas = [];
+  for (const cat of dados.catalogo) {
+    const passos = [];
+    let iniciado = false;
+    for (const av of dados.avaliacoes) {
+      const marca = (av.marcas_tecnicas ?? []).find((m) => m.elemento_id === cat.id)?.marca ?? null;
+      if (marca) iniciado = true;
+      if (iniciado) passos.push(`${marca ?? SEM_MARCA} · ${rotuloOrigemEvolucao(av, dados)} ${dataSimples(av.data)}`);
+    }
+    if (passos.length) {
+      linhas.push([{ texto: `${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.codigo}` }, { texto: passos.join(" → ") }]);
+    }
+  }
+  cartaoP.append(linhas.length ? tabela(["Elemento", "Percurso"], linhas) : el("p", "Ainda sem saltos em aprendizagem em nenhuma avaliação.", "vazio"));
+  return cartaoP;
+}
+
+// Observações agrupadas por encontro, da mais antiga para a mais recente.
+function secaoObservacoesEvolucao(dados) {
+  const cartaoO = cartao(el("strong", "Observações dos encontros"));
+  if (!dados.observacoes.length) {
+    cartaoO.append(el("p", "Ainda sem observações.", "vazio"));
+    return cartaoO;
+  }
+  const convocatoriaDe = new Map(dados.convocatorias.map((x) => [x.id, x]));
+  const porEncontro = new Map();
+  for (const o of dados.observacoes) {
+    const conv = convocatoriaDe.get(o.convocatoria_id);
+    const chave = conv?.encontro_id ?? null;
+    if (!porEncontro.has(chave)) {
+      const enc = conv?.encontros;
+      porEncontro.set(chave, { titulo: enc ? `${enc.nome} · ${dataSimples(enc.data)}` : "Encontro", itens: [] });
+    }
+    porEncontro.get(chave).itens.push(o);
+  }
+  for (const { titulo, itens } of porEncontro.values()) {
+    const bloco = el("div", null, "obs-encontro");
+    bloco.append(el("h4", titulo));
+    const lista = el("ul", null, "obs-lista");
+    for (const o of itens) {
+      const li = el("li");
+      li.append(el("strong", rotuloAlvoObservacao(o, dados)), ": ", o.texto);
+      if (o.visibilidade === "privada") li.append(el("span", " (privada)", "sub"));
+      lista.append(li);
+    }
+    bloco.append(lista);
+    cartaoO.append(bloco);
+  }
+  return cartaoO;
+}
+
+async function abrirEvolucao(c, voltar) {
+  const ecra = $("ecra-encontros");
+  const voltarFicha = () => abrirFichaConvocatoria(c, voltar);
+  ecra.replaceChildren(botaoEncontros("← Ficha", voltarFicha), el("p", "A carregar…", "vazio"));
+  const dados = await carregarEvolucao(c);
+  if (!dados) {
+    ecra.replaceChildren(botaoEncontros("← Ficha", voltarFicha), el("p", "Não foi possível carregar a evolução.", "vazio"));
+    return;
+  }
+  ecra.replaceChildren(
+    botaoEncontros("← Ficha", voltarFicha),
+    el("h2", `Evolução · ${c.snap.ginasta?.nome ?? "—"}`),
+    el("p", nomeClube(c.snap.ginasta?.clube) ?? "—", "sub"),
+    secaoPercursoSaltos(dados),
+    secaoObservacoesEvolucao(dados),
+  );
 }
 
 // ---------- Matriz de saltos ----------
