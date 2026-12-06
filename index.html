@@ -621,6 +621,19 @@ img.menu-icone { object-fit: contain; }
   .form-ginasta .c4 { grid-column: span 4; }
   .form-ginasta .c6 { grid-column: span 6; }
 }
+/* Encontros: formulário de novo encontro e lista de ginastas a convocar */
+.form-encontro { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 14px; }
+.form-encontro > * { min-width: 0; }
+.form-encontro .msg, .form-encontro button { grid-column: 1 / -1; }
+.form-encontro button, .form-convocar button { justify-self: start; width: auto; margin-top: 12px; }
+@media (min-width: 700px) {
+  .form-encontro { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr); }
+}
+.form-convocar { display: grid; gap: 0; }
+.convocar-lista {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 18px;
+  max-height: 420px; overflow-y: auto; margin-top: 8px;
+}
 
 /* ===== Plantel: aba lateral com uma página por clube ===== */
 .clube-logo-pequeno { width: 28px; height: 28px; object-fit: contain; vertical-align: middle; margin-right: 8px; }
@@ -2673,7 +2686,7 @@ function botaoEncontros(texto, acao, classe = "secundario") {
 
 function cartaoNovoEncontro() {
   const c = cartao(el("strong", "Novo encontro"));
-  const form = el("form", null, "form-ginasta");
+  const form = el("form", null, "form-encontro");
   const inNome = el("input");
   inNome.type = "text";
   inNome.required = true;
@@ -2778,7 +2791,8 @@ async function secaoConvocar(e, convocados) {
     return seccao;
   }
 
-  const form = el("form", null, "form-ginasta");
+  const form = el("form", null, "form-convocar");
+  const lista = el("div", null, "convocar-lista");
   const caixas = [];
   for (const i of disponiveis) {
     const chk = el("input");
@@ -2786,9 +2800,10 @@ async function secaoConvocar(e, convocados) {
     chk.value = String(i.ginasta_id);
     const linha = el("label", null, "convocar-linha");
     linha.append(chk, ` ${i.ginastas.nome} · ${i.ginastas.clube} · ${i.escalao}`);
-    form.append(linha);
+    lista.append(linha);
     caixas.push(chk);
   }
+  form.append(lista);
   const msg = el("div", null, "msg");
   const btn = el("button", "Convocar selecionados");
   btn.type = "submit";
