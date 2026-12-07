@@ -63,7 +63,7 @@ insert into elementos_tecnicos (nivel, direcao, codigo, ordem) values
   (1, 'frente', '4 1 <', 8),
   (1, 'frente', '4 1 /', 9),
   (1, 'frente', '4 3 /', 10),
-  (1, 'frente', 'Ball out', 11),
+  (1, 'frente', '5 - 1 o', 11),
   (1, 'frente', 'mortar e 3 quartos', 12),
   (2, 'tras', '4 4', 1),
   (2, 'tras', '8- - o', 2),

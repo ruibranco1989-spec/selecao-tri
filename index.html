@@ -426,6 +426,17 @@
   .salto-sugestoes li { padding: 5px 8px; cursor: pointer; font-variant-numeric: tabular-nums; }
   .salto-sugestoes li:hover, .salto-sugestoes li.ativo { background: #e8f0fb; }
   .acoes-colunas { display: flex; flex-wrap: wrap; gap: 8px; }
+  /* Roda dos elementos essenciais FGP */
+  .essenciais { display: flex; gap: 14px; align-items: center; border: 1px solid var(--line); border-radius: var(--raio-pequeno); padding: 10px 12px; margin: 8px 0; break-inside: avoid; }
+  .essenciais-texto { display: grid; gap: 4px; justify-items: start; min-width: 0; }
+  .essenciais-falta { font-size: .9rem; }
+  .roda-essenciais { width: 84px; height: 84px; flex: none; }
+  .roda-fundo { fill: none; stroke: var(--line); stroke-width: 12; }
+  .roda-valor { fill: none; stroke-width: 12; stroke-linecap: round; }
+  .roda-ok { stroke: var(--ok); }
+  .roda-rever { stroke: #d08a00; }
+  .roda-bonus { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
+  .roda-texto { font: 700 26px system-ui, sans-serif; fill: var(--ink); }
   /* Ficha de treino do encontro (ecrã e impressão em A4) */
   .estado-ficha { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
   .estado-ok { background: var(--ok-bg); color: var(--ok); }
@@ -2661,6 +2672,9 @@ function secaoFolhaTecnica(g, editavel) {
     frag.append(el("p", "Ainda não há avaliação técnica para este ginasta.", "vazio"));
   } else {
     frag.append(el("p", `Última avaliação: ${dataSimples(ultima.data)} · ${rotuloOrigemTecnica(ultima.origem)}`, "sub"));
+    if (temTrampolim(g.inscricoes)) {
+      frag.append(cartaoEssenciais(cumprimentoEssenciais({ genero: g.genero, dataNascimento: g.data_nascimento, marcas: marcasDe(ultima), catalogo: tec.elementos })));
+    }
     frag.append(folhaTecnica(tec.elementos, marcasDe(ultima)).elemento);
     if (ultima.observacoes) frag.append(el("p", ultima.observacoes));
   }
@@ -2694,6 +2708,182 @@ function secaoFolhaTecnica(g, editavel) {
   frag.append(el("p", "Por definir. Quando estiver definido, fica aqui por prova.", "vazio"));
   return frag;
 }
+
+// ---------- Elementos essenciais da FGP (Trampolim, Plano de desenvolvimento 2027) ----------
+// Cada requisito cumpre-se com qualquer uma das opções em A na última avaliação técnica.
+// Opções: códigos do catálogo já normalizados; "12*" é qualquer salto triplo (os códigos começados por 12).
+// quantidade > 1 exige vários saltos diferentes (ex. 3 saltos triplos) e conta como vários requisitos.
+const REQ = (rotulo, opcoes, quantidade = 1) => ({ rotulo, opcoes, quantidade });
+const ESS_BASE = [REQ("5 - - o", ["5-o"]), REQ("5 - - 1 o", ["5-1o"])];
+const ESS_JUVENIL_COMUM = [
+  ...ESS_BASE,
+  REQ("4 2 /", ["42"]),
+  REQ("4 3 /", ["43/"]),
+  REQ("8 - - o", ["8--o"]),
+  REQ("8 - - <", ["8--<"]),
+  REQ("8 - 1 o", ["8-1o"]),
+  REQ("8 - 1 <", ["8-1<"]),
+];
+const ESS_822_813 = ["822o", "822<", "822/", "813o", "813<"];
+const ESSENCIAIS_FGP = {
+  Infantil: {
+    Feminino: [...ESS_BASE, REQ("4 2 / ou 4 3 /", ["42", "43/"])],
+    Masculino: [...ESS_BASE, REQ("4 2 / ou 4 3 /", ["42", "43/"]), REQ("8 - - o ou 8 - 1 o", ["8--o", "8-1o"])],
+  },
+  Iniciado: {
+    Feminino: [...ESS_BASE, REQ("4 2 /", ["42"]), REQ("4 3 /", ["43/"]), REQ("8 - - o ou 8 - 1 o", ["8--o", "8-1o"])],
+    Masculino: [...ESS_BASE, REQ("4 2 /", ["42"]), REQ("4 3 /", ["43/"]), REQ("8 - - o", ["8--o"]), REQ("8 - 1 o", ["8-1o"])],
+  },
+  Juvenil: {
+    Feminino: [...ESS_JUVENIL_COMUM, REQ("8 1 1 o", ["811o"])],
+    Masculino: [...ESS_JUVENIL_COMUM, REQ("8 1 1 o", ["811o"]), REQ("8 1 1 <", ["811<"]), REQ("8 2 1 ou 8 - 3", ["821o", "821<", "8-3o", "8-3<"])],
+  },
+};
+ESSENCIAIS_FGP["Júnior"] = {
+  Feminino: [...ESSENCIAIS_FGP.Juvenil.Feminino, REQ("8 2 1 o", ["821o"]), REQ("8 - - 3 o", ["8-3o"]), REQ("8 2 2 ou 8 1 3", ESS_822_813)],
+  Masculino: [
+    ...ESSENCIAIS_FGP.Juvenil.Masculino,
+    REQ("1 salto triplo", ["12*"]),
+    REQ("8 2 2", ["822o", "822<", "822/"]),
+    REQ("8 1 3", ["813o", "813<"]),
+    REQ("8 2 1 <", ["821<"]),
+    REQ("8 - - 3 <", ["8-3<"]),
+  ],
+};
+ESSENCIAIS_FGP["Sénior"] = {
+  Feminino: [
+    ...ESSENCIAIS_FGP["Júnior"].Feminino,
+    REQ("1 salto triplo", ["12*"]),
+    REQ("8 2 1 <", ["821<"]),
+    REQ("8 - - 3 <", ["8-3<"]),
+    REQ("8 3 1 < ou 8 1 3 <", ["831<", "813<"]),
+  ],
+  Masculino: [
+    ...ESSENCIAIS_FGP["Júnior"].Masculino.filter((r) => r.rotulo !== "1 salto triplo"),
+    REQ("3 saltos triplos", ["12*"], 3),
+    REQ("8 2 3", ["823o", "823<", "823/"]),
+    REQ("8 3 3", ["833o", "833<", "833/"]),
+  ],
+};
+const ESCALOES_FGP = ["Infantil", "Iniciado", "Juvenil", "Júnior", "Sénior"];
+const LIMIAR_RECOMENDACAO = 60;
+
+// Ano em que termina a época (setembro a agosto): a época 2026/2027 termina em 2027.
+const anoFimEpoca = (hoje = new Date()) => (hoje.getMonth() >= 8 ? hoje.getFullYear() + 1 : hoje.getFullYear());
+
+// Escalão pela idade a 31 de dezembro do ano em que termina a época.
+function escalaoFgp(dataNascimento, hoje = new Date()) {
+  if (!dataNascimento) return null;
+  const idade = anoFimEpoca(hoje) - Number(String(dataNascimento).slice(0, 4));
+  if (!Number.isFinite(idade)) return null;
+  if (idade <= 10) return "Infantil";
+  if (idade <= 12) return "Iniciado";
+  if (idade <= 14) return "Juvenil";
+  if (idade <= 16) return "Júnior";
+  return "Sénior";
+}
+
+const opcaoCumpre = (opcao, cat) =>
+  opcao.endsWith("*") ? normalizarCodigo(cat.codigo).startsWith(opcao.slice(0, -1)) : normalizarCodigo(cat.codigo) === opcao;
+
+// Quantos saltos diferentes em A cumprem o requisito (até à quantidade pedida).
+function cumpridosRequisito(req, emA) {
+  const ok = emA.filter((cat) => req.opcoes.some((o) => opcaoCumpre(o, cat)));
+  return Math.min(req.quantidade, ok.length);
+}
+
+// marcas: Map elemento_id → marca. Devolve null se não houver escalão ou género.
+function cumprimentoEssenciais({ genero, dataNascimento, marcas, catalogo }) {
+  const escalao = escalaoFgp(dataNascimento);
+  const lista = escalao && ESSENCIAIS_FGP[escalao]?.[genero];
+  if (!lista) return null;
+  const emA = catalogo.filter((cat) => marcas.get(cat.id) === "A");
+  const total = lista.reduce((t, r) => t + r.quantidade, 0);
+  let cumpridos = 0;
+  const falta = [];
+  for (const r of lista) {
+    const n = cumpridosRequisito(r, emA);
+    cumpridos += n;
+    if (n < r.quantidade) falta.push(r.quantidade > 1 ? `${r.rotulo} (${n} de ${r.quantidade})` : r.rotulo);
+  }
+  // Bónus: o que o ginasta já cumpre a mais dos essenciais do escalão acima (cada um com o mesmo peso).
+  // A lista de cima inclui a de baixo, por isso o bónus é a diferença entre o que cumpre numa e na outra.
+  const acima = ESCALOES_FGP[ESCALOES_FGP.indexOf(escalao) + 1];
+  const listaAcima = acima ? ESSENCIAIS_FGP[acima][genero] : [];
+  const cumpridosAcima = listaAcima.reduce((t, r) => t + cumpridosRequisito(r, emA), 0);
+  const bonus = Math.max(0, cumpridosAcima - cumpridos);
+  const proprios = new Set(lista.map((r) => r.rotulo));
+  const bonusLista = bonus
+    ? listaAcima.filter((r) => !proprios.has(r.rotulo) && cumpridosRequisito(r, emA) > 0).map((r) => r.rotulo)
+    : [];
+  const pct = total ? Math.round(((cumpridos + bonus) / total) * 100) : 0;
+  return { escalao, genero, total, cumpridos, bonus, bonusLista, falta, pct, recomendado: pct >= LIMIAR_RECOMENDACAO, acima };
+}
+
+// Roda com a percentagem; acima de 100% a roda fica cheia e o bónus aparece por fora.
+function rodaCumprimento(pct, recomendado) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 120 120");
+  svg.setAttribute("class", "roda-essenciais");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `${pct}% dos elementos essenciais`);
+  const r = 50;
+  const perimetro = 2 * Math.PI * r;
+  const circulo = (classe, extra = {}) => {
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", "60");
+    c.setAttribute("cy", "60");
+    c.setAttribute("r", String(r));
+    c.setAttribute("class", classe);
+    for (const [k, v] of Object.entries(extra)) c.setAttribute(k, v);
+    return c;
+  };
+  svg.append(circulo("roda-fundo"));
+  const cheio = Math.min(pct, 100) / 100;
+  svg.append(circulo(`roda-valor ${recomendado ? "roda-ok" : "roda-rever"}`, {
+    "stroke-dasharray": `${(cheio * perimetro).toFixed(2)} ${perimetro.toFixed(2)}`,
+    transform: "rotate(-90 60 60)",
+  }));
+  if (pct > 100) {
+    const extra = Math.min(pct - 100, 100) / 100;
+    svg.append(circulo("roda-bonus", {
+      r: "58",
+      "stroke-dasharray": `${(extra * 2 * Math.PI * 58).toFixed(2)} ${(2 * Math.PI * 58).toFixed(2)}`,
+      transform: "rotate(-90 60 60)",
+    }));
+  }
+  const t = document.createElementNS(NS, "text");
+  t.setAttribute("x", "60");
+  t.setAttribute("y", "67");
+  t.setAttribute("text-anchor", "middle");
+  t.setAttribute("class", "roda-texto");
+  t.textContent = `${pct}%`;
+  svg.append(t);
+  return svg;
+}
+
+// Cartão com a roda, a recomendação e o que falta. sugestao = mostrar «Recomendado aprovar / Rever».
+function cartaoEssenciais(res, { sugestao = false, titulo = "Elementos essenciais FGP" } = {}) {
+  const caixa = el("div", null, "essenciais");
+  if (!res) {
+    caixa.append(el("strong", titulo), el("p", "Sem escalão ou género definidos, por isso não há essenciais para comparar.", "sub"));
+    return caixa;
+  }
+  const texto = el("div", null, "essenciais-texto");
+  texto.append(el("strong", titulo));
+  texto.append(el("div", `${res.escalao} ${res.genero.toLowerCase()} · ${res.cumpridos} de ${res.total} essenciais em A${res.bonus ? ` · +${res.bonus} do escalão acima` : ""}`, "sub"));
+  if (sugestao) {
+    texto.append(el("div", res.recomendado ? "Recomendado aprovar" : "Rever", `estado-ficha ${res.recomendado ? "estado-ok" : "estado-parcial"}`));
+  }
+  if (res.falta.length) texto.append(el("div", `Falta: ${res.falta.join(" · ")}`, "essenciais-falta"));
+  else texto.append(el("div", "Cumpre todos os essenciais do escalão.", "essenciais-falta"));
+  if (res.bonusLista.length) texto.append(el("div", `Bónus (${res.acima}): ${res.bonusLista.join(" · ")}`, "sub"));
+  caixa.append(rodaCumprimento(res.pct, res.recomendado), texto);
+  return caixa;
+}
+
+const temTrampolim = (modalidades) => (modalidades ?? []).some((m) => (m?.modalidade ?? m) === "TRI");
 
 // ---------- Propostas (novos ginastas e retiradas) ----------
 
@@ -3068,12 +3258,12 @@ async function carregarDadosFicha(c) {
   const [{ data: ligacoes, error: erroL }, { data: conv, error: erroC }, { data: ginasta }, { data: treinadores }] = await Promise.all([
     sb.from("ligacoes").select("numero, posicao, elemento_id").eq("convocatoria_id", c.id),
     sb.from("convocatorias").select("dificuldades_encontradas").eq("id", c.id).maybeSingle(),
-    sb.from("ginastas").select("data_nascimento, foto_path, treinador_id").eq("id", c.ginasta_id).maybeSingle(),
+    sb.from("ginastas").select("data_nascimento, genero, foto_path, treinador_id").eq("id", c.ginasta_id).maybeSingle(),
     clube ? sb.from("treinadores").select("id, nome_completo").eq("clube", clube) : Promise.resolve({ data: [] }),
   ]);
   if (erroL || erroC) return null;
   // Dados da folha impressa que não estão no snapshot: foto, data de nascimento e treinador (o atual).
-  const info = { data_nascimento: ginasta?.data_nascimento ?? null, fotoUrl: null, treinador: null };
+  const info = { data_nascimento: ginasta?.data_nascimento ?? null, genero: ginasta?.genero ?? null, fotoUrl: null, treinador: null };
   if (ginasta?.foto_path) {
     const { data: s } = await sb.storage.from("fotos").createSignedUrl(ginasta.foto_path, 3600);
     info.fotoUrl = s?.signedUrl ?? null;
@@ -3687,6 +3877,17 @@ function fichaEncontro(snap, dados) {
   );
   ident.append(foto, dadosG);
   folha.append(ident);
+  // Cumprimento dos elementos essenciais FGP, pela última avaliação técnica.
+  {
+    const ultima = dados.avaliacoes[0];
+    const res = cumprimentoEssenciais({
+      genero: info.genero ?? gin.genero,
+      dataNascimento: info.data_nascimento,
+      marcas: marcasDe(ultima),
+      catalogo: dados.catalogo,
+    });
+    folha.append(cartaoEssenciais(res));
+  }
 
   // Elementos em aprendizagem.
   folha.append(el("h3", "Elementos em aprendizagem e progressões"));
@@ -5250,6 +5451,11 @@ function detalhesProposta(p) {
     ];
     frag.append(el("div", dadosPessoais.join(" · "), "sub"));
     if (p.observacoes) frag.append(el("div", p.observacoes, "sub"));
+    if (p.avaliacao_tecnica && temTrampolim(p.modalidades)) {
+      const marcas = new Map(Object.entries(p.avaliacao_tecnica.marcas ?? {}).map(([id, m]) => [Number(id), m]));
+      const res = cumprimentoEssenciais({ genero: p.genero, dataNascimento: p.data_nascimento, marcas, catalogo: elementosTecnicos });
+      frag.append(cartaoEssenciais(res, { sugestao: p.estado === "pendente" }));
+    }
     if (p.avaliacao_tecnica) frag.append(detalhesTecnicosProposta(p.avaliacao_tecnica));
   }
   return frag;
