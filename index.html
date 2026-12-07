@@ -397,6 +397,16 @@
   .convocar-linha input { width: auto; }
   .progressao-elemento { border-top: 1px solid var(--line); padding: 10px 0; }
   .progressao-elemento h4, .serie-bloco h4 { margin: 0 0 6px; font-size: .95rem; }
+  .progressao-titulo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .progressao-titulo h4 { margin: 0; }
+  .marca-escolha { display: inline-flex; border: 1px solid var(--line-forte); border-radius: 999px; overflow: hidden; }
+  .marca-letra { min-width: 2.6rem; padding: 6px 0; border: 0; border-radius: 0; background: var(--surface); color: var(--muted); font-weight: 700; cursor: pointer; }
+  .marca-letra + .marca-letra { border-left: 1px solid var(--line-forte); }
+  .marca-letra:disabled { cursor: default; opacity: .45; }
+  .marca-letra.atual { background: var(--brand); color: #fff; opacity: 1; }
+  .marca-letra.escolhida { background: var(--ok); color: #fff; }
+  .progressao-elemento.marca-mudada { background: var(--ok-bg); border-radius: var(--raio-pequeno); padding-left: 8px; padding-right: 8px; }
+  .guardar-marcas { margin-top: 12px; }
   .progressao-lista { margin: 0 0 8px; padding-left: 1.4rem; }
   .progressao-lista li { margin: 4px 0; }
   .progressao-nova { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -3369,7 +3379,7 @@ async function abrirEditorFicha(c, voltar) {
     editorLigacoes(c, dados, recarregar),
     editorDificuldadesEncontradas(c, dados, recarregar),
   ];
-  if (ehAdmin()) secoes.push(editorObservacoes(c, dados, recarregar), editorMarcasEncontro(c, dados, recarregar));
+  if (ehAdmin()) secoes.push(editorObservacoes(c, dados, recarregar));
   ecra.replaceChildren(
     botaoEncontros("← Ficha", () => abrirFichaConvocatoria(c, voltar)),
     el("h2", `Ficha de treino · ${c.snap.ginasta?.nome ?? "—"}`),
@@ -3379,10 +3389,15 @@ async function abrirEditorFicha(c, voltar) {
 }
 
 function editorProgressoes(c, dados, recarregar) {
+  const subirMarcas = ehAdmin() && dados.avaliacoes.length > 0;
   const cartaoP = cartao(
-    el("strong", "Progressões"),
-    el("p", "Texto livre, na ordem em que são escritas. Não há limite de progressões por salto.", "sub"),
+    el("strong", "Progressões e marcas"),
+    el("p", subirMarcas
+      ? "Progressões em texto livre, na ordem em que são escritas. Para subir a marca de um salto, toca na letra (B ou A) e no fim carrega em «Guardar marcas». A marca só sobe."
+      : "Texto livre, na ordem em que são escritas. Não há limite de progressões por salto.", "sub"),
   );
+  // Subidas de marca escolhidas e ainda não guardadas: elemento_id → nova marca.
+  const subidas = new Map();
   const elementos = c.snap.elementos ?? [];
   if (!elementos.length) {
     cartaoP.append(el("p", "Sem saltos em aprendizagem nesta ficha, por isso não há progressões para escrever.", "vazio"));
@@ -3391,7 +3406,10 @@ function editorProgressoes(c, dados, recarregar) {
   for (const e of elementos) {
     const cat = elementoDoCatalogo(e, dados.catalogo);
     const bloco = el("div", null, "progressao-elemento");
-    bloco.append(el("h4", `${DIRECAO_TECNICA[e.direcao] ?? e.direcao} · ${e.codigo}`));
+    const titulo = el("div", null, "progressao-titulo");
+    titulo.append(el("h4", `${DIRECAO_TECNICA[e.direcao] ?? e.direcao} · ${e.codigo}`));
+    if (cat) titulo.append(seletorMarca(e, cat, dados, subirMarcas ? subidas : null, bloco));
+    bloco.append(titulo);
     if (!cat) {
       bloco.append(el("p", "Este elemento não existe no catálogo atual.", "vazio"));
       cartaoP.append(bloco);
@@ -3430,7 +3448,68 @@ function editorProgressoes(c, dados, recarregar) {
     bloco.append(lista, form);
     cartaoP.append(bloco);
   }
+  if (subirMarcas) {
+    const guardar = botaoEncontros("Guardar marcas", async () => {
+      const n = subidas.size;
+      if (!n) {
+        avisoEncontros("Não há subidas de marca para guardar. Toca na letra B ou A de um salto.", true);
+        return;
+      }
+      if (!window.confirm(`Guardar ${n} subida${n === 1 ? "" : "s"} de marca? Fica como avaliação deste encontro e a marca não volta a descer.`)) return;
+      guardar.disabled = true;
+      const pedido = Object.fromEntries([...subidas].map(([id, m]) => [String(id), m]));
+      const { error } = await sb.rpc("mudar_marcas_encontro", { p_convocatoria_id: c.id, p_marcas: pedido });
+      guardar.disabled = false;
+      if (error) {
+        avisoEncontros(error.message || "Não foi possível guardar as marcas.", true);
+        return;
+      }
+      await recarregar();
+      avisoEncontros("Marcas guardadas.");
+    }, "principal");
+    guardar.classList.add("guardar-marcas");
+    cartaoP.append(guardar);
+  }
   return cartaoP;
+}
+
+// Marca do salto no título do bloco: C · B · A, com a atual destacada.
+// subidas (só o selecionador): um toque numa letra acima escolhe a subida; tocar na atual desfaz.
+function seletorMarca(e, cat, dados, subidas, bloco) {
+  const atual = marcaFinalFicha(e, cat, dados);
+  const grupo = el("div", null, "marca-escolha");
+  grupo.setAttribute("role", "group");
+  grupo.setAttribute("aria-label", `Marca de ${cat.codigo}`);
+  const ordem = ["C", "B", "A"];
+  const nivelAtual = ordem.indexOf(atual);
+  const botoes = [];
+  const desenhar = () => {
+    const escolhida = subidas?.get(cat.id) ?? atual;
+    for (const b of botoes) {
+      const letra = b.dataset.marca;
+      b.classList.toggle("atual", letra === atual);
+      b.classList.toggle("escolhida", letra === escolhida && letra !== atual);
+      b.setAttribute("aria-pressed", String(letra === escolhida));
+    }
+    bloco.classList.toggle("marca-mudada", Boolean(subidas?.has(cat.id)));
+  };
+  for (const letra of ordem) {
+    const b = el("button", letra, "marca-letra");
+    b.type = "button";
+    b.dataset.marca = letra;
+    const acima = nivelAtual >= 0 && ordem.indexOf(letra) > nivelAtual;
+    if (!subidas || !(acima || letra === atual)) b.disabled = true;
+    b.title = letra === atual ? `Marca atual: ${letra}` : acima ? `Subir para ${letra}` : "A marca só sobe";
+    b.addEventListener("click", () => {
+      if (letra === atual) subidas.delete(cat.id);
+      else subidas.set(cat.id, letra);
+      desenhar();
+    });
+    botoes.push(b);
+    grupo.append(b);
+  }
+  desenhar();
+  return grupo;
 }
 
 function linhaProgressao(p, recarregar) {
@@ -4158,57 +4237,6 @@ function linhaObservacao(o, dados, recarregar) {
 
 // Mudanças de marca no encontro: só sobem, e só a partir da última avaliação. Cria uma avaliação de origem
 // «encontro». A ficha já convocada não muda.
-function editorMarcasEncontro(c, dados, recarregar) {
-  const cartaoM = cartao(
-    el("strong", "Marcas no encontro"),
-    el("p", "Só se sobe a marca: C para B ou A, B para A. Os saltos que não mudam ficam como estavam.", "sub"),
-  );
-  const ultima = dados.avaliacoes[0] ?? null;
-  if (!ultima) {
-    cartaoM.append(el("p", "O ginasta ainda não tem avaliação técnica.", "vazio"));
-    return cartaoM;
-  }
-  const marcas = new Map((ultima.marcas_tecnicas ?? []).map((m) => [m.elemento_id, m.marca]));
-  const aprendizagem = dados.catalogo.filter((x) => marcas.get(x.id) === "B" || marcas.get(x.id) === "C");
-  if (!aprendizagem.length) {
-    cartaoM.append(el("p", "Não há saltos em aprendizagem (B ou C) na última avaliação.", "vazio"));
-    return cartaoM;
-  }
-  const escolhas = [];
-  const lista = el("div", null, "marcas-encontro");
-  for (const cat of aprendizagem) {
-    const atual = marcas.get(cat.id);
-    const sel = el("select");
-    sel.setAttribute("aria-label", `Nova marca de ${cat.codigo}`);
-    sel.append(new Option(`Manter ${atual}`, ""));
-    if (atual === "C") sel.append(new Option("Subir para B", "B"));
-    sel.append(new Option("Subir para A", "A"));
-    lista.append(campo(`${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.codigo} (${atual})`, sel));
-    escolhas.push([cat.id, sel]);
-  }
-  const guardar = botaoEncontros("Guardar mudanças de marca", async () => {
-    const pedido = {};
-    for (const [id, sel] of escolhas) if (sel.value) pedido[String(id)] = sel.value;
-    const n = Object.keys(pedido).length;
-    if (!n) {
-      avisoEncontros("Não há mudanças de marca para guardar.", true);
-      return;
-    }
-    if (!window.confirm(`Guardar ${n} mudança${n === 1 ? "" : "s"} de marca? Fica como avaliação deste encontro.`)) return;
-    guardar.disabled = true;
-    const { error } = await sb.rpc("mudar_marcas_encontro", { p_convocatoria_id: c.id, p_marcas: pedido });
-    guardar.disabled = false;
-    if (error) {
-      avisoEncontros(error.message || "Não foi possível guardar as marcas.", true);
-      return;
-    }
-    await recarregar();
-    avisoEncontros("Mudanças de marca guardadas.");
-  }, "principal");
-  cartaoM.append(lista, guardar);
-  return cartaoM;
-}
-
 // Observações de uma série: por baixo das dez posições da série, na ficha.
 // Evolução do ginasta: o percurso de cada salto nas avaliações e as observações de todos os encontros.
 // O clube recebe só as observações «clube» (a base de dados filtra as privadas).
