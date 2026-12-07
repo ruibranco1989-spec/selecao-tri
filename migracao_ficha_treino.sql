@@ -22,6 +22,7 @@ create or replace function dificuldade_fig(p_codigo text, p_direcao text)
 returns numeric
 language plpgsql
 immutable
+set search_path = public
 as $$
 declare
   txt text;
