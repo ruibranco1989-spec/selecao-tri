@@ -409,10 +409,23 @@
   .obs-encontro h4 { margin: 14px 0 4px; font-size: .95rem; }
   .obs-serie { margin-top: 8px; }
   .obs-serie p { margin: 4px 0; font-size: .95rem; }
-  .serie-grelha { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 12px; margin-bottom: 10px; }
-  .serie-posicao { display: flex; gap: 8px; align-items: center; }
-  .serie-posicao span { min-width: 1.6rem; color: var(--muted); }
-  .serie-posicao select { flex: 1; min-width: 0; }
+  /* Séries e ligações: colunas verticais, como na ficha impressa */
+  .colunas-saltos { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin: 10px 0; align-items: start; }
+  .tabela-saltos { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  .tabela-saltos th, .tabela-saltos td { border: 1px solid var(--line); padding: 3px 6px; }
+  .tabela-saltos th { text-align: left; background: var(--bg, #f5f6f8); }
+  .tabela-saltos td.pos { width: 1.8rem; text-align: center; color: var(--muted); }
+  .tabela-saltos td.dif { width: 3rem; text-align: right; font-variant-numeric: tabular-nums; }
+  .tabela-saltos tr.total td { font-weight: 700; }
+  .tabela-saltos td:nth-child(2) { padding: 0; }
+  .salto-campo { position: relative; }
+  .salto-campo input { width: 100%; border: 0; border-radius: 0; padding: 6px; background: transparent; font: inherit; }
+  .salto-campo input:focus { outline: 2px solid var(--accent, #1f5fa8); outline-offset: -2px; }
+  .salto-campo input.invalido { background: var(--bad-bg); color: var(--bad); }
+  .salto-sugestoes { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; margin: 0; padding: 2px 0; list-style: none; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.12); max-height: 14rem; overflow-y: auto; }
+  .salto-sugestoes li { padding: 5px 8px; cursor: pointer; font-variant-numeric: tabular-nums; }
+  .salto-sugestoes li:hover, .salto-sugestoes li.ativo { background: #e8f0fb; }
+  .acoes-colunas { display: flex; flex-wrap: wrap; gap: 8px; }
   /* Ficha de treino do encontro (ecrã e impressão em A4) */
   .estado-ficha { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
   .estado-ok { background: var(--ok-bg); color: var(--ok); }
@@ -2903,10 +2916,10 @@ async function estadoFichas(lista) {
       return cat && (progressoes ?? []).some((p) => p.ginasta_id === c.ginasta_id && p.elemento_id === cat.id);
     }).length;
     const nSeries = new Set((series ?? []).filter((s) => s.convocatoria_id === c.id).map((s) => s.numero)).size;
-    const completo = comProg === elementos.length && nSeries === 2;
+    const completo = comProg === elementos.length && nSeries >= 2;
     const vazio = comProg === 0 && nSeries === 0;
     estado.set(c.id, {
-      texto: vazio ? "Por preencher" : `Progressões ${comProg}/${elementos.length} · Séries ${nSeries}/2`,
+      texto: vazio ? "Por preencher" : `Progressões ${comProg}/${elementos.length} · ${nSeries === 1 ? "1 série" : `${nSeries} séries`}`,
       classe: completo ? "estado-ok" : vazio ? "estado-falta" : "estado-parcial",
     });
   }
@@ -3234,47 +3247,246 @@ function linhaProgressao(p, recarregar) {
   return li;
 }
 
+// Quantas séries e ligações mostrar: pelo menos 2 séries e 1 ligação, ou as que já estão registadas.
+const SERIES_MAX = 10;
+const LIGACOES_MAX = 20;
+const quantasSeries = (dados) => Math.max(2, ...dados.series.map((s) => s.numero));
+const quantasLigacoes = (dados) => Math.max(1, ...dados.ligacoes.map((l) => l.numero));
+
+// Código de um salto sem espaços nem diferenças de escrita, para comparar o que o treinador escreve
+// com o catálogo: «4-o», «4 - o», «4 – O» e «4-0» dão todos o mesmo.
+const normalizarCodigo = (t) =>
+  String(t ?? "")
+    .toLowerCase()
+    .replace(/[‐-―−]/g, "-")
+    .replace(/\s+/g, "")
+    .replace(/0$/, "o");
+
+// Campo de texto para um salto: à medida que se escreve, propõe os códigos do catálogo.
+// Devolve { caixa, input, elementoId(), valido(), limpar() }.
+function campoSalto(catalogo, valorId, rotulo, aoMudar) {
+  const caixa = el("div", null, "salto-campo");
+  const input = el("input");
+  input.type = "text";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("aria-label", rotulo);
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false");
+  const lista = el("ul", null, "salto-sugestoes");
+  lista.setAttribute("role", "listbox");
+  lista.hidden = true;
+  caixa.append(input, lista);
+
+  let id = valorId ?? null;
+  const atual = id != null ? catalogo.find((k) => k.id === id) : null;
+  input.value = atual ? atual.codigo : "";
+  let ativo = -1;
+  let propostas = [];
+
+  // Códigos únicos (o mesmo código pode existir para a frente e para trás, com a mesma dificuldade).
+  const unicos = [];
+  const vistos = new Set();
+  for (const k of catalogo) {
+    const n = normalizarCodigo(k.codigo);
+    if (vistos.has(n)) continue;
+    vistos.add(n);
+    unicos.push(k);
+  }
+
+  const resolver = () => {
+    const n = normalizarCodigo(input.value);
+    if (!n) return null;
+    const atualK = id != null ? catalogo.find((k) => k.id === id) : null;
+    if (atualK && normalizarCodigo(atualK.codigo) === n) return atualK;
+    return catalogo.find((k) => normalizarCodigo(k.codigo) === n) ?? undefined;
+  };
+  const fechar = () => {
+    lista.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    ativo = -1;
+  };
+  const escolher = (k) => {
+    id = k.id;
+    input.value = k.codigo;
+    input.classList.remove("invalido");
+    fechar();
+    aoMudar?.();
+  };
+  const mostrar = () => {
+    const n = normalizarCodigo(input.value);
+    if (!n) {
+      fechar();
+      return;
+    }
+    const comeca = unicos.filter((k) => normalizarCodigo(k.codigo).startsWith(n));
+    const contem = unicos.filter((k) => !comeca.includes(k) && normalizarCodigo(k.codigo).includes(n));
+    propostas = [...comeca, ...contem].slice(0, 8);
+    lista.replaceChildren();
+    if (!propostas.length) {
+      fechar();
+      return;
+    }
+    propostas.forEach((k, i) => {
+      const li = el("li", k.codigo);
+      li.setAttribute("role", "option");
+      if (i === ativo) li.className = "ativo";
+      // mousedown para escolher antes de o campo perder o foco
+      li.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        escolher(k);
+      });
+      lista.append(li);
+    });
+    lista.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+  };
+
+  input.addEventListener("input", () => {
+    ativo = -1;
+    input.classList.remove("invalido");
+    const k = resolver();
+    id = k ? k.id : null;
+    mostrar();
+    aoMudar?.();
+  });
+  input.addEventListener("focus", mostrar);
+  input.addEventListener("keydown", (ev) => {
+    if (lista.hidden) return;
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      const d = ev.key === "ArrowDown" ? 1 : -1;
+      ativo = (ativo + d + propostas.length) % propostas.length;
+      mostrar();
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      const k = propostas[ativo >= 0 ? ativo : 0];
+      if (k) escolher(k);
+    } else if (ev.key === "Escape") {
+      fechar();
+    }
+  });
+  input.addEventListener("blur", () => {
+    fechar();
+    const k = resolver();
+    if (k === undefined) {
+      id = null;
+      input.classList.add("invalido");
+    } else if (k) {
+      id = k.id;
+      input.value = k.codigo;
+    } else {
+      id = null;
+    }
+    aoMudar?.();
+  });
+
+  return {
+    caixa,
+    input,
+    elementoId: () => id,
+    valido: () => resolver() !== undefined,
+    limpar: () => {
+      id = null;
+      input.value = "";
+      input.classList.remove("invalido");
+    },
+  };
+}
+
+// Uma coluna vertical (série ou ligação): posições numeradas, cada uma com o salto e a dificuldade.
+function colunaSaltos(dados, titulo, posicoes, atuais, aoMudar) {
+  const bloco = el("div", null, "coluna-saltos");
+  const t = el("table", null, "tabela-saltos");
+  const cab = el("tr");
+  const th = el("th", titulo);
+  th.colSpan = 2;
+  cab.append(th, el("th", "Dif."));
+  t.append(cab);
+  const campos = [];
+  const difs = [];
+  const totalTd = el("td", "—", "dif");
+  const atualizar = () => {
+    const cats = campos.map((c, i) => {
+      const k = dados.catalogo.find((x) => x.id === c.elementoId());
+      difs[i].textContent = k ? formatarDificuldade(k.dificuldade) : "";
+      return k;
+    });
+    totalTd.textContent = formatarDificuldade(somaDificuldade(cats.filter(Boolean)));
+    aoMudar?.();
+  };
+  for (let pos = 1; pos <= posicoes; pos++) {
+    const tr = el("tr");
+    const campo = campoSalto(dados.catalogo, atuais.get(pos), `${titulo}, posição ${pos}`, atualizar);
+    const tdC = el("td");
+    tdC.append(campo.caixa);
+    const tdD = el("td", "", "dif");
+    tr.append(el("td", String(pos), "pos"), tdC, tdD);
+    t.append(tr);
+    campos.push(campo);
+    difs.push(tdD);
+  }
+  const tot = el("tr", null, "total");
+  const tdT = el("td", "Total");
+  tdT.colSpan = 2;
+  tot.append(tdT, totalTd);
+  t.append(tot);
+  bloco.append(t);
+  atualizar();
+  return { bloco, campos };
+}
+
+// Guarda várias colunas de uma vez (séries ou ligações), pela RPC indicada.
+async function guardarColunas(c, colunas, rpc, nome, recarregar) {
+  const invalidos = colunas.flatMap((col) => col.campos.filter((f) => !f.valido()).map(() => col.numero));
+  if (invalidos.length) {
+    avisoEncontros(`Há saltos que não existem na base de dados (${nome} ${[...new Set(invalidos)].join(", ")}). Escolhe um código da lista proposta.`, true);
+    return false;
+  }
+  for (const col of colunas) {
+    const ids = col.campos.map((f) => f.elementoId());
+    const { error } = await sb.rpc(rpc, { p_convocatoria_id: c.id, p_numero: col.numero, p_elementos: ids });
+    if (error) {
+      avisoEncontros(`${nome[0].toUpperCase()}${nome.slice(1)} ${col.numero}: ${error.message || "não foi possível guardar."}`, true);
+      return false;
+    }
+  }
+  await recarregar();
+  return true;
+}
+
 function editorSeries(c, dados, recarregar) {
   const cartaoS = cartao(
     el("strong", "Séries"),
-    el("p", "Duas séries de até 10 elementos, escolhidos de todo o catálogo. Uma posição em «—» fica vazia.", "sub"),
+    el("p", "Escreve o código do salto (ex. 4 - o) e escolhe da lista proposta. Cada série tem até 10 elementos; a dificuldade soma-se sozinha. Para apagar uma série, deixa-a vazia e guarda.", "sub"),
   );
-  for (const numero of [1, 2]) {
-    const bloco = el("div", null, "serie-bloco");
-    bloco.append(el("h4", `Série ${numero}`));
+  const grelha = el("div", null, "colunas-saltos");
+  const colunas = [];
+  const juntar = (numero) => {
     const atuais = new Map(dados.series.filter((s) => s.numero === numero).map((s) => [s.posicao, s.elemento_id]));
-    const selects = [];
-    const grelha = el("div", null, "serie-grelha");
-    for (let pos = 1; pos <= 10; pos++) {
-      const rotulo = el("label", null, "serie-posicao");
-      rotulo.append(el("span", `${pos}.`));
-      const sel = selectElementoCatalogo(dados.catalogo, atuais.get(pos), `Série ${numero}, posição ${pos}`);
-      sel.addEventListener("change", () => atualizarTotal());
-      rotulo.append(sel);
-      grelha.append(rotulo);
-      selects.push(sel);
-    }
-    const totalSerie = el("p", null, "sub");
-    const atualizarTotal = () => {
-      const cats = selects.map((x) => dados.catalogo.find((k) => String(k.id) === x.value)).filter(Boolean);
-      totalSerie.textContent = `Dificuldade total: ${formatarDificuldade(somaDificuldade(cats))}`;
-    };
-    const guardar = botaoEncontros(`Guardar série ${numero}`, async () => {
-      const ids = selects.map((s) => (s.value ? Number(s.value) : null));
-      guardar.disabled = true;
-      const { error } = await sb.rpc("guardar_serie", { p_convocatoria_id: c.id, p_numero: numero, p_elementos: ids });
-      guardar.disabled = false;
-      if (error) {
-        avisoEncontros(error.message || "Não foi possível guardar a série.", true);
-        return;
-      }
-      await recarregar();
-      avisoEncontros(`Série ${numero} guardada.`);
-    }, "principal");
-    atualizarTotal();
-    bloco.append(grelha, totalSerie, guardar);
-    cartaoS.append(bloco);
-  }
+    const col = colunaSaltos(dados, `Série ${numero}`, 10, atuais);
+    colunas.push({ numero, campos: col.campos });
+    grelha.append(col.bloco);
+  };
+  for (let n = 1; n <= quantasSeries(dados); n++) juntar(n);
+
+  const acrescentar = botaoEncontros("Acrescentar série", () => {
+    if (colunas.length >= SERIES_MAX) return;
+    juntar(colunas.length + 1);
+    acrescentar.disabled = colunas.length >= SERIES_MAX;
+    colunas.at(-1).campos[0].input.focus();
+  });
+  acrescentar.disabled = colunas.length >= SERIES_MAX;
+  const guardar = botaoEncontros("Guardar séries", async () => {
+    guardar.disabled = true;
+    const ok = await guardarColunas(c, colunas, "guardar_serie", "série", recarregar);
+    guardar.disabled = false;
+    if (ok) avisoEncontros("Séries guardadas.");
+  }, "principal");
+  const acoes = el("div", null, "acoes-colunas");
+  acoes.append(guardar, acrescentar);
+  cartaoS.append(grelha, acoes);
   return cartaoS;
 }
 
@@ -3282,53 +3494,38 @@ function editorSeries(c, dados, recarregar) {
 
 const formatarDificuldade = (v) => (v == null || v === "" ? "—" : Number(v).toFixed(1).replace(".", ","));
 const somaDificuldade = (cats) => cats.reduce((t, c) => t + (c?.dificuldade != null ? Number(c.dificuldade) : 0), 0);
-const rotuloElementoCatalogo = (cat) =>
-  `${cat.codigo} · ${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.nivel}.º nível · ${formatarDificuldade(cat.dificuldade)}`;
-
-// Uma lista de selects com todo o catálogo (para séries e ligações).
-function selectElementoCatalogo(catalogo, valor, rotulo) {
-  const sel = el("select");
-  sel.append(new Option("—", ""));
-  for (const cat of catalogo) sel.append(new Option(rotuloElementoCatalogo(cat), String(cat.id)));
-  sel.value = valor != null ? String(valor) : "";
-  sel.setAttribute("aria-label", rotulo);
-  return sel;
-}
 
 function editorLigacoes(c, dados, recarregar) {
   const cartaoL = cartao(
-    el("strong", "Ligações"),
-    el("p", "Até 4 ligações, cada uma com 2 a 4 elementos seguidos. Uma ligação toda em «—» fica apagada. As que não forem registadas podem ser escritas à mão na ficha impressa.", "sub"),
+    el("strong", "Ligações novas"),
+    el("p", "Só se o ginasta tiver ligações novas. Cada ligação tem 2 a 4 saltos seguidos; uma ligação vazia não é guardada. As que faltarem podem ser escritas à mão na ficha impressa.", "sub"),
   );
-  for (const numero of [1, 2, 3, 4]) {
-    const bloco = el("div", null, "serie-bloco");
-    bloco.append(el("h4", `Ligação ${numero}`));
+  const grelha = el("div", null, "colunas-saltos");
+  const colunas = [];
+  const juntar = (numero) => {
     const atuais = new Map(dados.ligacoes.filter((l) => l.numero === numero).map((l) => [l.posicao, l.elemento_id]));
-    const grelha = el("div", null, "serie-grelha");
-    const selects = [];
-    for (let pos = 1; pos <= 4; pos++) {
-      const rotulo = el("label", null, "serie-posicao");
-      rotulo.append(el("span", `${pos}.`));
-      const sel = selectElementoCatalogo(dados.catalogo, atuais.get(pos), `Ligação ${numero}, elemento ${pos}`);
-      rotulo.append(sel);
-      grelha.append(rotulo);
-      selects.push(sel);
-    }
-    const guardar = botaoEncontros(`Guardar ligação ${numero}`, async () => {
-      const ids = selects.map((s) => (s.value ? Number(s.value) : null));
-      guardar.disabled = true;
-      const { error } = await sb.rpc("guardar_ligacao", { p_convocatoria_id: c.id, p_numero: numero, p_elementos: ids });
-      guardar.disabled = false;
-      if (error) {
-        avisoEncontros(error.message || "Não foi possível guardar a ligação.", true);
-        return;
-      }
-      await recarregar();
-      avisoEncontros(`Ligação ${numero} guardada.`);
-    }, "principal");
-    bloco.append(grelha, guardar);
-    cartaoL.append(bloco);
-  }
+    const col = colunaSaltos(dados, `Ligação ${numero}`, 4, atuais);
+    colunas.push({ numero, campos: col.campos });
+    grelha.append(col.bloco);
+  };
+  for (let n = 1; n <= quantasLigacoes(dados); n++) juntar(n);
+
+  const acrescentar = botaoEncontros("Acrescentar ligação", () => {
+    if (colunas.length >= LIGACOES_MAX) return;
+    juntar(colunas.length + 1);
+    acrescentar.disabled = colunas.length >= LIGACOES_MAX;
+    colunas.at(-1).campos[0].input.focus();
+  });
+  acrescentar.disabled = colunas.length >= LIGACOES_MAX;
+  const guardar = botaoEncontros("Guardar ligações", async () => {
+    guardar.disabled = true;
+    const ok = await guardarColunas(c, colunas, "guardar_ligacao", "ligação", recarregar);
+    guardar.disabled = false;
+    if (ok) avisoEncontros("Ligações guardadas.");
+  }, "principal");
+  const acoes = el("div", null, "acoes-colunas");
+  acoes.append(guardar, acrescentar);
+  cartaoL.append(grelha, acoes);
   return cartaoL;
 }
 
@@ -3528,7 +3725,7 @@ function fichaEncontro(snap, dados) {
     folha.append(linha);
   }
 
-  // Ligações: as registadas e caixas em branco até 4.
+  // Ligações novas: as registadas e mais uma caixa em branco para escrever à mão.
   folha.append(el("h3", "Ligações"));
   const ligs = el("div", null, "ft-ligacoes");
   const numeros = [...new Set(dados.ligacoes.map((l) => l.numero))].sort((a, b) => a - b);
@@ -3544,9 +3741,9 @@ function fichaEncontro(snap, dados) {
     caixa.append(el("div", `Dif. ${formatarDificuldade(somaDificuldade(cats))}`, "ft-sub"));
     ligs.append(caixa);
   }
-  for (let i = numeros.length; i < 4; i++) {
+  {
     const caixa = el("div", null, "ft-caixa");
-    caixa.append(el("div", `Ligação ${i + 1}`, "ft-titulo"));
+    caixa.append(el("div", `Ligação ${(numeros.at(-1) ?? 0) + 1}`, "ft-titulo"));
     for (let j = 0; j < 4; j++) caixa.append(el("div", " ", "ft-linha-lig"));
     ligs.append(caixa);
   }
@@ -3554,7 +3751,7 @@ function fichaEncontro(snap, dados) {
 
   // Séries propostas, com a dificuldade de cada elemento e o total.
   folha.append(el("h3", "Séries propostas"));
-  for (const numero of [1, 2]) {
+  for (let numero = 1; numero <= quantasSeries(dados); numero++) {
     const porPosicao = new Map(dados.series.filter((s) => s.numero === numero).map((s) => [s.posicao, s.elemento_id]));
     const linha = el("div", null, "ft-serie");
     const t = el("table", null, "ft-tabela");
@@ -3631,7 +3828,7 @@ function editorObservacoes(c, dados, recarregar) {
     if (cat) sElemento.append(new Option(`${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.codigo}`, String(cat.id)));
   }
   const sSerie = el("select");
-  sSerie.append(new Option("Série 1", "1"), new Option("Série 2", "2"));
+  for (let n = 1; n <= SERIES_MAX; n++) sSerie.append(new Option(`Série ${n}`, String(n)));
   const sVisibilidade = el("select");
   sVisibilidade.append(new Option("Clube", "clube"), new Option("Privada", "privada"));
   const inTexto = el("input");
