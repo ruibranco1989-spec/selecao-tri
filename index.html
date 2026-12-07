@@ -453,6 +453,8 @@
   .estado-parcial { background: #fff4d6; color: #8a5a00; }
   .estado-falta { background: var(--bad-bg); color: var(--bad); }
   .acoes-ficha { white-space: nowrap; }
+  .tabela-ginastas td.acoes-convocado.acoes-ficha { white-space: normal; text-align: right; }
+  .acoes-convocado button { margin: 2px 0; }
   .ficha-treino { font-size: .95rem; }
   .ficha-treino h3 { margin: 14px 0 6px; font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; color: var(--brand); break-after: avoid; }
   .ft-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
@@ -647,7 +649,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 
 /* ===== Menu lateral (secções da aplicação) ===== */
-main:has(#ecra-app:not(.hidden)) { max-width: 1180px; }
+main:has(#ecra-app:not(.hidden)) { max-width: 1360px; }
 #ecra-app { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
 #conteudo { min-width: 0; }
 .menu-principal {
@@ -3178,8 +3180,8 @@ function tabelaConvocadosEncontro(e, convocados, estado = new Map()) {
   const t = el("table", null, "tabela-ginastas");
   const cab = el("tr");
   const colunas = ehAdmin()
-    ? ["Ginasta", "Clube", "Escalão", "Em aprendizagem", "Preenchimento", "", ""]
-    : ["Ginasta", "Escalão", "Em aprendizagem", "Preenchimento", ""];
+    ? ["Ginasta", "Clube", "Escalão", "Saltos B/C", "Preenchimento", ""]
+    : ["Ginasta", "Escalão", "Saltos B/C", "Preenchimento", ""];
   for (const c of colunas) cab.append(el("th", c));
   t.append(el("thead"), el("tbody"));
   t.querySelector("thead").append(cab);
@@ -3191,13 +3193,18 @@ function tabelaConvocadosEncontro(e, convocados, estado = new Map()) {
     linha.append(
       el("td", c.ginastas?.nome ?? "—"),
     );
-    if (ehAdmin()) linha.append(el("td", nomeClube(c.ginastas?.clube) ?? "—"));
+    if (ehAdmin()) {
+      // Sigla do clube, com o nome completo ao passar o rato, para a tabela caber sem deslizar.
+      const tdClube = el("td", c.ginastas?.clube ?? "—");
+      tdClube.title = nomeClube(c.ginastas?.clube) ?? "";
+      linha.append(tdClube);
+    }
     linha.append(
       el("td", snap.ginasta?.escalao ?? "—"),
       el("td", String((snap.elementos ?? []).length)),
       celulaEstadoFicha(estado, c.id),
     );
-    const acoes = el("td", null, "acoes-ficha");
+    const acoes = el("td", null, "acoes-ficha acoes-convocado");
     const conv = { id: c.id, ginasta_id: c.ginasta_id, snap };
     const voltarEnc = () => mostrarDetalheEncontro(e);
     if (ficha && podeEditarFicha(snap)) acoes.append(botaoEncontros("Preencher", () => abrirEditorFicha(conv, voltarEnc), "principal"), " ");
@@ -3205,9 +3212,8 @@ function tabelaConvocadosEncontro(e, convocados, estado = new Map()) {
     ver.disabled = !ficha;
     acoes.append(ver);
     linha.append(acoes);
-    const retirar = el("td");
     if (ehAdmin()) {
-      retirar.append(botaoEncontros("Retirar", async () => {
+      acoes.append(" ", botaoEncontros("Retirar", async () => {
         const { error } = await sb.rpc("retirar_convocatoria", { p_id: c.id });
         if (error) {
           avisoEncontros(error.message || "Não foi possível retirar a convocatória.", true);
@@ -3217,7 +3223,6 @@ function tabelaConvocadosEncontro(e, convocados, estado = new Map()) {
         avisoEncontros("Convocatória retirada.");
       }));
     }
-    if (ehAdmin()) linha.append(retirar);
     t.querySelector("tbody").append(linha);
   }
   const wrap = el("div");
