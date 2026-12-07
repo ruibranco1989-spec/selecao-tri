@@ -414,6 +414,11 @@
   .serie-posicao span { min-width: 1.6rem; color: var(--muted); }
   .serie-posicao select { flex: 1; min-width: 0; }
   /* Ficha de treino do encontro (ecrã e impressão em A4) */
+  .estado-ficha { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+  .estado-ok { background: var(--ok-bg); color: var(--ok); }
+  .estado-parcial { background: #fff4d6; color: #8a5a00; }
+  .estado-falta { background: var(--bad-bg); color: var(--bad); }
+  .acoes-ficha { white-space: nowrap; }
   .ficha-treino { font-size: .95rem; }
   .ficha-treino h3 { margin: 14px 0 6px; font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; color: var(--brand); break-after: avoid; }
   .ft-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
@@ -2816,7 +2821,8 @@ async function mostrarDetalheEncontro(e) {
     el("p", `${dataSimples(e.data)}${e.local ? " · " + e.local : ""}`, "sub"),
   ];
   if (ehAdmin()) partes.push(await secaoConvocar(e, convocados));
-  partes.push(tabelaConvocadosEncontro(e, convocados));
+  const estado = await estadoFichas(convocados.map((c) => ({ id: c.id, ginasta_id: c.ginasta_id, snap: (Array.isArray(c.fichas_encontro) ? c.fichas_encontro[0] : c.fichas_encontro)?.snapshot ?? {} })));
+  partes.push(tabelaConvocadosEncontro(e, convocados, estado));
   ecra.replaceChildren(...partes);
 }
 
@@ -2879,7 +2885,42 @@ async function secaoConvocar(e, convocados) {
   return seccao;
 }
 
-function tabelaConvocadosEncontro(e, convocados) {
+// Estado do preenchimento de cada ficha (progressões nos saltos em aprendizagem e séries), para as listas.
+async function estadoFichas(lista) {
+  const estado = new Map();
+  const ids = lista.map((c) => c.id);
+  if (!ids.length) return estado;
+  const gids = [...new Set(lista.map((c) => c.ginasta_id))];
+  const [catalogo, { data: series }, { data: progressoes }] = await Promise.all([
+    carregarElementosTecnicos(),
+    sb.from("series").select("convocatoria_id, numero").in("convocatoria_id", ids),
+    sb.from("progressoes").select("ginasta_id, elemento_id").in("ginasta_id", gids),
+  ]);
+  for (const c of lista) {
+    const elementos = c.snap?.elementos ?? [];
+    const comProg = elementos.filter((e) => {
+      const cat = catalogo ? elementoDoCatalogo(e, catalogo) : null;
+      return cat && (progressoes ?? []).some((p) => p.ginasta_id === c.ginasta_id && p.elemento_id === cat.id);
+    }).length;
+    const nSeries = new Set((series ?? []).filter((s) => s.convocatoria_id === c.id).map((s) => s.numero)).size;
+    const completo = comProg === elementos.length && nSeries === 2;
+    const vazio = comProg === 0 && nSeries === 0;
+    estado.set(c.id, {
+      texto: vazio ? "Por preencher" : `Progressões ${comProg}/${elementos.length} · Séries ${nSeries}/2`,
+      classe: completo ? "estado-ok" : vazio ? "estado-falta" : "estado-parcial",
+    });
+  }
+  return estado;
+}
+
+function celulaEstadoFicha(estado, id) {
+  const e = estado.get(id);
+  const td = el("td");
+  if (e) td.append(el("span", e.texto, `estado-ficha ${e.classe}`));
+  return td;
+}
+
+function tabelaConvocadosEncontro(e, convocados, estado = new Map()) {
   const seccao = cartao(el("strong", `Convocados (${convocados.length})`));
   if (!convocados.length) {
     seccao.append(el("p", "Ainda não há ginastas convocados para este encontro.", "vazio"));
@@ -2887,7 +2928,10 @@ function tabelaConvocadosEncontro(e, convocados) {
   }
   const t = el("table", null, "tabela-ginastas");
   const cab = el("tr");
-  for (const c of ["Ginasta", "Clube", "Escalão", "Em aprendizagem", "", ""]) cab.append(el("th", c));
+  const colunas = ehAdmin()
+    ? ["Ginasta", "Clube", "Escalão", "Em aprendizagem", "Preenchimento", "", ""]
+    : ["Ginasta", "Escalão", "Em aprendizagem", "Preenchimento", ""];
+  for (const c of colunas) cab.append(el("th", c));
   t.append(el("thead"), el("tbody"));
   t.querySelector("thead").append(cab);
   const ordenados = [...convocados].sort((a, b) => (a.ginastas?.nome ?? "").localeCompare(b.ginastas?.nome ?? "", "pt"));
@@ -2897,12 +2941,18 @@ function tabelaConvocadosEncontro(e, convocados) {
     const linha = el("tr");
     linha.append(
       el("td", c.ginastas?.nome ?? "—"),
-      el("td", nomeClube(c.ginastas?.clube) ?? "—"),
+    );
+    if (ehAdmin()) linha.append(el("td", nomeClube(c.ginastas?.clube) ?? "—"));
+    linha.append(
       el("td", snap.ginasta?.escalao ?? "—"),
       el("td", String((snap.elementos ?? []).length)),
+      celulaEstadoFicha(estado, c.id),
     );
-    const acoes = el("td");
-    const ver = botaoEncontros("Ficha", () => abrirFichaConvocatoria({ id: c.id, ginasta_id: c.ginasta_id, snap }, () => mostrarDetalheEncontro(e)));
+    const acoes = el("td", null, "acoes-ficha");
+    const conv = { id: c.id, ginasta_id: c.ginasta_id, snap };
+    const voltarEnc = () => mostrarDetalheEncontro(e);
+    if (ficha && podeEditarFicha(snap)) acoes.append(botaoEncontros("Preencher", () => abrirEditorFicha(conv, voltarEnc), "principal"), " ");
+    const ver = botaoEncontros("Ficha", () => abrirFichaConvocatoria(conv, voltarEnc));
     ver.disabled = !ficha;
     acoes.append(ver);
     linha.append(acoes);
@@ -2918,7 +2968,7 @@ function tabelaConvocadosEncontro(e, convocados) {
         avisoEncontros("Convocatória retirada.");
       }));
     }
-    linha.append(retirar);
+    if (ehAdmin()) linha.append(retirar);
     t.querySelector("tbody").append(linha);
   }
   const wrap = el("div");
@@ -2948,7 +2998,11 @@ async function carregarConvocatorias() {
   }
   const t = el("table", null, "tabela-ginastas");
   const cab = el("tr");
-  for (const c of ["Encontro", "Data", "Ginasta", "Clube", "Em aprendizagem", ""]) cab.append(el("th", c));
+  const estado = await estadoFichas(lista.map((c) => ({ id: c.id, ginasta_id: c.ginasta_id, snap: (Array.isArray(c.fichas_encontro) ? c.fichas_encontro[0] : c.fichas_encontro)?.snapshot ?? {} })));
+  const colunas = ehAdmin()
+    ? ["Encontro", "Data", "Ginasta", "Clube", "Em aprendizagem", "Preenchimento", ""]
+    : ["Encontro", "Data", "Ginasta", "Em aprendizagem", "Preenchimento", ""];
+  for (const c of colunas) cab.append(el("th", c));
   t.append(el("thead"), el("tbody"));
   t.querySelector("thead").append(cab);
   for (const c of lista) {
@@ -2959,11 +3013,16 @@ async function carregarConvocatorias() {
       el("td", c.encontros?.nome ?? "—"),
       el("td", dataSimples(c.encontros?.data)),
       el("td", c.ginastas?.nome ?? "—"),
-      el("td", nomeClube(c.ginastas?.clube) ?? "—"),
-      el("td", String((snap.elementos ?? []).length)),
     );
-    const acoes = el("td");
-    const ver = botaoEncontros("Ficha", () => abrirFichaConvocatoria({ id: c.id, ginasta_id: c.ginasta_id, snap }, () => carregarConvocatorias()));
+    if (ehAdmin()) linha.append(el("td", nomeClube(c.ginastas?.clube) ?? "—"));
+    linha.append(
+      el("td", String((snap.elementos ?? []).length)),
+      celulaEstadoFicha(estado, c.id),
+    );
+    const acoes = el("td", null, "acoes-ficha");
+    const conv = { id: c.id, ginasta_id: c.ginasta_id, snap };
+    if (ficha && podeEditarFicha(snap)) acoes.append(botaoEncontros("Preencher", () => abrirEditorFicha(conv, () => carregarConvocatorias()), "principal"), " ");
+    const ver = botaoEncontros("Ficha", () => abrirFichaConvocatoria(conv, () => carregarConvocatorias()));
     ver.disabled = !ficha;
     acoes.append(ver);
     linha.append(acoes);
@@ -2972,7 +3031,10 @@ async function carregarConvocatorias() {
   const wrap = el("div");
   wrap.style.overflowX = "auto";
   wrap.append(t);
-  ecra.replaceChildren(el("h2", "Convocatórias"), wrap);
+  const ajuda = el("p", ehAdmin()
+    ? "«Preencher» abre o ecrã das progressões, séries, ligações, observações e marcas de cada ginasta."
+    : "Carrega em «Preencher» para indicar as progressões de cada salto em aprendizagem, as séries, as ligações e as dificuldades encontradas. Tudo o que preencheres sai na ficha impressa.", "sub");
+  ecra.replaceChildren(el("h2", "Convocatórias"), ajuda, wrap);
 }
 
 // Ficha impressível: saltos em aprendizagem (B e C) da última avaliação, com espaço para as progressões,
@@ -3047,7 +3109,7 @@ async function abrirFichaConvocatoria(c, voltar) {
     return;
   }
   const barra = [botaoEncontros("← Voltar", voltar), botaoEncontros("Evolução do ginasta", () => abrirEvolucao(c, voltar))];
-  if (podeEditarFicha(c.snap)) barra.push(botaoEncontros("Editar ficha de treino", () => abrirEditorFicha(c, voltar)));
+  if (podeEditarFicha(c.snap)) barra.push(botaoEncontros("Preencher ficha de treino", () => abrirEditorFicha(c, voltar), "principal"));
   ecra.replaceChildren(...barra, fichaEncontro(c.snap, dados));
 }
 
