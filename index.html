@@ -494,9 +494,18 @@
   .ft-tabela .ft-t { width: 8mm; }
   .ft-tabela .ft-total td { font-weight: 700; background: #eef2f6; }
   .ft-fecho { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .ft-tecnica { break-before: page; }
+  .ft-tec-colunas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: start; }
+  .ft-tec td, .ft-tec th { height: 5.6mm; font-size: .8rem; }
+  .ft-tec .ft-antes { width: 10mm; text-align: center; font-weight: 700; }
+  .ft-tec .ft-quad { width: 6mm; text-align: center; }
+  .ft-tec .ft-quad .ft-visto { display: inline-block; vertical-align: middle; }
+  .ft-tec .ft-quad-off { background: repeating-linear-gradient(135deg, #e3e3e3 0 2px, transparent 2px 5px); }
+  .ft-tec .ft-notas { width: 22mm; }
+  .ft-tec tr { break-inside: avoid; }
   .ft-fecho .ft-largo { grid-column: 1 / -1; }
   @media (max-width: 640px) {
-    .ft-elemento, .ft-serie, .ft-fecho, .ft-ident, .ft-dados { grid-template-columns: 1fr; }
+    .ft-elemento, .ft-serie, .ft-fecho, .ft-ident, .ft-dados, .ft-tec-colunas { grid-template-columns: 1fr; }
     .ft-ligacoes { grid-template-columns: 1fr 1fr; }
   }
   @media print {
@@ -3301,7 +3310,7 @@ async function carregarDadosFicha(c) {
   const [{ data: progressoes, error: erroP }, { data: series, error: erroS }, { data: observacoes, error: erroO }, { data: avaliacoes, error: erroA }] = await Promise.all([
     sb.from("progressoes").select("id, elemento_id, ordem, texto, extra").eq("ginasta_id", c.ginasta_id),
     sb.from("series").select("numero, posicao, elemento_id").eq("convocatoria_id", c.id),
-    sb.from("observacoes").select("id, alvo, elemento_id, serie_numero, texto, visibilidade, criado_em").eq("convocatoria_id", c.id).order("criado_em"),
+    sb.from("observacoes").select("id, alvo, elemento_id, serie_numero, ligacao_numero, texto, visibilidade, criado_em").eq("convocatoria_id", c.id).order("criado_em"),
     sb.from("avaliacoes_tecnicas").select("id, data, origem, criado_em, encontro_id, marcas_tecnicas(elemento_id, marca)").eq("ginasta_id", c.ginasta_id),
   ]);
   if (erroP || erroS || erroO || erroA) return null;
@@ -4069,7 +4078,11 @@ function fichaEncontro(snap, dados) {
     for (let j = 0; j < 4; j++) caixa.append(el("div", " ", "ft-linha-lig"));
     ligs.append(caixa);
   }
-  folha.append(ligs, caixaEscrita("Observações das ligações", [], 2, "ft-margem"));
+  const obsLig = dados.observacoes
+    .filter((o) => o.alvo === "ligacao")
+    .sort((a, b) => a.ligacao_numero - b.ligacao_numero)
+    .map((o) => `Ligação ${o.ligacao_numero}: ${textoObservacaoFicha(o)}`);
+  folha.append(ligs, caixaEscrita("Observações das ligações", obsLig, 2, "ft-margem"));
 
   // Séries propostas, com a dificuldade de cada elemento e o total.
   folha.append(el("h3", "Séries propostas"));
@@ -4114,10 +4127,54 @@ function fichaEncontro(snap, dados) {
   );
   folha.append(fecho);
 
+  // Só na ficha do selecionador: a ficha técnica completa, para marcar à mão durante o encontro.
+  if (ehAdmin()) folha.append(fichaTecnicaParaEncontro(enc, dados));
+
   const imprimir = botaoEncontros("Imprimir", () => window.print(), "principal");
   imprimir.style.marginTop = "14px";
   folha.append(imprimir);
   return folha;
+}
+
+// Folha final (selecionador): todos os elementos por nível e direção, com a marca que o ginasta trazia
+// antes do encontro e quadrados C · B · A para marcar à mão o que se vê no encontro.
+function fichaTecnicaParaEncontro(enc, dados) {
+  const antes = dados.avaliacoes.find((av) => !(av.origem === "encontro" && enc.data && av.data >= enc.data)) ?? null;
+  const marcas = marcasDe(antes);
+  const pagina = el("section", null, "ft-tecnica");
+  pagina.append(el("h3", "Ficha técnica — marcar no encontro"));
+  pagina.append(el("p", `Marca antes do encontro: ${antes ? `avaliação de ${dataSimples(antes.data)}` : "sem avaliação"}. Assinala nos quadrados a marca vista no encontro e passa as subidas para a aplicação.`, "ft-nota"));
+  for (const nivel of [1, 2, 3]) {
+    const doNivel = dados.catalogo.filter((k) => k.nivel === nivel);
+    if (!doNivel.length) continue;
+    pagina.append(el("div", `Nível ${nivel}`, "ft-titulo ft-margem"));
+    const colunas = el("div", null, "ft-tec-colunas");
+    for (const direcao of ["tras", "frente"]) {
+      const lista = doNivel.filter((k) => k.direcao === direcao).sort((a, b) => a.ordem - b.ordem);
+      if (!lista.length) continue;
+      const t = el("table", null, "ft-tabela ft-tec");
+      const cab = el("tr");
+      cab.append(el("th", DIRECAO_TECNICA[direcao] ?? direcao), el("th", "Antes"), el("th", "C"), el("th", "B"), el("th", "A"), el("th", "Notas"));
+      t.append(cab);
+      for (const k of lista) {
+        const tr = el("tr");
+        const m = marcas.get(k.id) ?? "";
+        tr.append(el("td", k.codigo), el("td", m, "ft-antes"));
+        for (const letra of ["C", "B", "A"]) {
+          const td = el("td", null, "ft-quad");
+          // Só se pode subir: as letras abaixo da marca atual ficam riscadas.
+          if (m && ["C", "B", "A"].indexOf(letra) < ["C", "B", "A"].indexOf(m)) td.classList.add("ft-quad-off");
+          else td.append(el("span", null, "ft-visto"));
+          tr.append(td);
+        }
+        tr.append(el("td", "", "ft-notas"));
+        t.append(tr);
+      }
+      colunas.append(t);
+    }
+    pagina.append(colunas);
+  }
+  return pagina;
 }
 
 // ---------- Observações, mudanças de marca e evolução (fase 3) ----------
@@ -4126,6 +4183,7 @@ const textoObservacaoFicha = (o) => (o.visibilidade === "privada" ? `${o.texto} 
 
 function rotuloAlvoObservacao(o, dados) {
   if (o.alvo === "serie") return `Série ${o.serie_numero}`;
+  if (o.alvo === "ligacao") return `Ligação ${o.ligacao_numero}`;
   if (o.alvo === "elemento") {
     const cat = dados.catalogo.find((x) => x.id === o.elemento_id);
     return cat ? `${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.codigo}` : "Salto";
@@ -4142,7 +4200,7 @@ function editorObservacoes(c, dados, recarregar) {
 
   const form = el("form", null, "obs-nova");
   const sAlvo = el("select");
-  for (const [valor, rotulo] of [["elemento", "Salto"], ["serie", "Série"], ["geral", "Geral"]]) sAlvo.append(new Option(rotulo, valor));
+  for (const [valor, rotulo] of [["elemento", "Salto"], ["serie", "Série"], ["ligacao", "Ligação"], ["geral", "Geral"]]) sAlvo.append(new Option(rotulo, valor));
   const sElemento = el("select");
   sElemento.append(new Option("—", ""));
   for (const e of c.snap.elementos ?? []) {
@@ -4151,6 +4209,9 @@ function editorObservacoes(c, dados, recarregar) {
   }
   const sSerie = el("select");
   for (let n = 1; n <= SERIES_MAX; n++) sSerie.append(new Option(`Série ${n}`, String(n)));
+  // Ligações: as registadas e mais uma (a que se escreve à mão na ficha impressa).
+  const sLigacao = el("select");
+  for (let n = 1; n <= Math.min(LIGACOES_MAX, quantasLigacoes(dados) + 1); n++) sLigacao.append(new Option(`Ligação ${n}`, String(n)));
   const sVisibilidade = el("select");
   sVisibilidade.append(new Option("Clube", "clube"), new Option("Privada", "privada"));
   const inTexto = el("input");
@@ -4162,13 +4223,15 @@ function editorObservacoes(c, dados, recarregar) {
   btn.className = "secundario";
   const wElemento = campo("Salto", sElemento);
   const wSerie = campo("Série", sSerie);
+  const wLigacao = campo("Ligação", sLigacao);
   const atualizarAlvo = () => {
     wElemento.hidden = sAlvo.value !== "elemento";
     wSerie.hidden = sAlvo.value !== "serie";
+    wLigacao.hidden = sAlvo.value !== "ligacao";
   };
   sAlvo.addEventListener("change", atualizarAlvo);
   atualizarAlvo();
-  form.append(campo("Onde", sAlvo), wElemento, wSerie, campo("Visibilidade", sVisibilidade), campo("Texto", inTexto), btn);
+  form.append(campo("Onde", sAlvo), wElemento, wSerie, wLigacao, campo("Visibilidade", sVisibilidade), campo("Texto", inTexto), btn);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const alvo = sAlvo.value;
@@ -4180,6 +4243,7 @@ function editorObservacoes(c, dados, recarregar) {
       p_serie_numero: alvo === "serie" ? Number(sSerie.value) : null,
       p_texto: inTexto.value.trim(),
       p_visibilidade: sVisibilidade.value,
+      p_ligacao_numero: alvo === "ligacao" ? Number(sLigacao.value) : null,
     });
     btn.disabled = false;
     if (error) {
@@ -4257,7 +4321,7 @@ async function carregarEvolucao(c) {
   let observacoes = [];
   if (ids.length) {
     const { data, error } = await sb.from("observacoes")
-      .select("id, convocatoria_id, alvo, elemento_id, serie_numero, texto, visibilidade, criado_em")
+      .select("id, convocatoria_id, alvo, elemento_id, serie_numero, ligacao_numero, texto, visibilidade, criado_em")
       .in("convocatoria_id", ids)
       .order("criado_em");
     if (error) return null;
