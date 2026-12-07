@@ -1653,7 +1653,7 @@ async function painelInscrever(codigo, inscritos) {
   caixa.append(el("strong", `Inscrever ginasta em ${nomeModalidade(modalidadeAtiva)}`));
 
   const [{ data: gs }, { data: esc }] = await Promise.all([
-    sb.from("ginastas").select("id, nome, genero").eq("clube", codigo).order("nome"),
+    sb.from("ginastas").select("id, nome, genero, data_nascimento").eq("clube", codigo).order("nome"),
     sb.from("escaloes").select("nome, idade_min, idade_max").eq("modalidade", modalidadeAtiva).order("idade_min"),
   ]);
   const jaInscritos = new Set(inscritos.map((i) => i.ginastas.id));
@@ -1677,11 +1677,13 @@ async function painelInscrever(codigo, inscritos) {
     selG.append(o);
   }
   const selE = el("select");
-  for (const e of esc) {
-    const o = el("option", rotuloEscalao(e));
-    o.value = e.nome;
-    selE.append(o);
-  }
+  // Só os escalões da idade do ginasta (a 31/12 do ano em que termina a época).
+  const atualizarEscaloes = () => {
+    const g = disponiveis.find((x) => String(x.id) === selG.value);
+    preencherEscaloes(selE, esc, modalidadeAtiva === "TRI" ? idadeNaEpoca(g?.data_nascimento) : null);
+  };
+  selG.addEventListener("change", atualizarEscaloes);
+  atualizarEscaloes();
   const btn = el("button", "Inscrever");
   btn.type = "button";
   const msg = el("div", null, "msg");
@@ -2673,7 +2675,8 @@ function secaoFolhaTecnica(g, editavel) {
   } else {
     frag.append(el("p", `Última avaliação: ${dataSimples(ultima.data)} · ${rotuloOrigemTecnica(ultima.origem)}`, "sub"));
     if (temTrampolim(g.inscricoes)) {
-      frag.append(cartaoEssenciais(cumprimentoEssenciais({ genero: g.genero, dataNascimento: g.data_nascimento, marcas: marcasDe(ultima), catalogo: tec.elementos })));
+      const tri = g.inscricoes.find((x) => x.modalidade === "TRI");
+      frag.append(cartaoEssenciais(cumprimentoEssenciais({ genero: g.genero, dataNascimento: g.data_nascimento, marcas: marcasDe(ultima), catalogo: tec.elementos, escalaoInscricao: tri?.escalao })));
     }
     frag.append(folhaTecnica(tec.elementos, marcasDe(ultima)).elemento);
     if (ultima.observacoes) frag.append(el("p", ultima.observacoes));
@@ -2783,6 +2786,36 @@ function escalaoFgp(dataNascimento, hoje = new Date()) {
   return "Sénior";
 }
 
+// Escalão da inscrição em trampolim → lista de essenciais. Os Elite usam a de Júnior ou Sénior.
+const ESCALAO_FGP_DA_INSCRICAO = {
+  Infantis: "Infantil",
+  Iniciados: "Iniciado",
+  Juvenis: "Juvenil",
+  Juniores: "Júnior",
+  Seniores: "Sénior",
+  "Elite Juniores": "Júnior",
+  "Elite Seniores": "Sénior",
+};
+const idadeNaEpoca = (dataNascimento) => (dataNascimento ? anoFimEpoca() - Number(String(dataNascimento).slice(0, 4)) : null);
+const escalaoServeIdade = (e, idade) =>
+  idade == null || e.idade_min == null || (idade >= e.idade_min && (e.idade_max == null || idade <= e.idade_max));
+const ehElite = (nome) => String(nome ?? "").startsWith("Elite");
+
+// Preenche um select de escalões só com os que servem para a idade (Elite no fim). Mantém a escolha se ainda servir.
+function preencherEscaloes(sel, lista, idade) {
+  const atual = sel.value;
+  const ok = lista
+    .filter((e) => escalaoServeIdade(e, idade))
+    .sort((a, b) => (a.idade_min ?? -1) - (b.idade_min ?? -1) || Number(ehElite(a.nome)) - Number(ehElite(b.nome)));
+  sel.replaceChildren(...ok.map((e) => {
+    const o = el("option", rotuloEscalao(e));
+    o.value = e.nome;
+    return o;
+  }));
+  if (ok.some((e) => e.nome === atual)) sel.value = atual;
+  else if (ok.length) sel.value = (ok.find((e) => !ehElite(e.nome)) ?? ok[0]).nome;
+}
+
 const opcaoCumpre = (opcao, cat) =>
   opcao.endsWith("*") ? normalizarCodigo(cat.codigo).startsWith(opcao.slice(0, -1)) : normalizarCodigo(cat.codigo) === opcao;
 
@@ -2793,8 +2826,8 @@ function cumpridosRequisito(req, emA) {
 }
 
 // marcas: Map elemento_id → marca. Devolve null se não houver escalão ou género.
-function cumprimentoEssenciais({ genero, dataNascimento, marcas, catalogo }) {
-  const escalao = escalaoFgp(dataNascimento);
+function cumprimentoEssenciais({ genero, dataNascimento, marcas, catalogo, escalaoInscricao = null }) {
+  const escalao = ESCALAO_FGP_DA_INSCRICAO[escalaoInscricao] ?? escalaoFgp(dataNascimento);
   const lista = escalao && ESSENCIAIS_FGP[escalao]?.[genero];
   if (!lista) return null;
   const emA = catalogo.filter((cat) => marcas.get(cat.id) === "A");
@@ -2817,7 +2850,10 @@ function cumprimentoEssenciais({ genero, dataNascimento, marcas, catalogo }) {
     ? listaAcima.filter((r) => !proprios.has(r.rotulo) && cumpridosRequisito(r, emA) > 0).map((r) => r.rotulo)
     : [];
   const pct = total ? Math.round(((cumpridos + bonus) / total) * 100) : 0;
-  return { escalao, genero, total, cumpridos, bonus, bonusLista, falta, pct, recomendado: pct >= LIMIAR_RECOMENDACAO, acima };
+  const rotulo = ESCALAO_FGP_DA_INSCRICAO[escalaoInscricao]
+    ? (ehElite(escalaoInscricao) ? `${escalaoInscricao} (essenciais de ${escalao})` : escalao)
+    : `${escalao} (pela idade)`;
+  return { escalao, rotulo, genero, total, cumpridos, bonus, bonusLista, falta, pct, recomendado: pct >= LIMIAR_RECOMENDACAO, acima };
 }
 
 // Roda com a percentagem; acima de 100% a roda fica cheia e o bónus aparece por fora.
@@ -2872,7 +2908,7 @@ function cartaoEssenciais(res, { sugestao = false, titulo = "Elementos essenciai
   }
   const texto = el("div", null, "essenciais-texto");
   texto.append(el("strong", titulo));
-  texto.append(el("div", `${res.escalao} ${res.genero.toLowerCase()} · ${res.cumpridos} de ${res.total} essenciais em A${res.bonus ? ` · +${res.bonus} do escalão acima` : ""}`, "sub"));
+  texto.append(el("div", `${res.rotulo} · ${res.genero.toLowerCase()} · ${res.cumpridos} de ${res.total} essenciais em A${res.bonus ? ` · +${res.bonus} do escalão acima` : ""}`, "sub"));
   if (sugestao) {
     texto.append(el("div", res.recomendado ? "Recomendado aprovar" : "Rever", `estado-ficha ${res.recomendado ? "estado-ok" : "estado-parcial"}`));
   }
@@ -3885,6 +3921,7 @@ function fichaEncontro(snap, dados) {
       dataNascimento: info.data_nascimento,
       marcas: marcasDe(ultima),
       catalogo: dados.catalogo,
+      escalaoInscricao: gin.escalao,
     });
     folha.append(cartaoEssenciais(res));
   }
@@ -5453,7 +5490,8 @@ function detalhesProposta(p) {
     if (p.observacoes) frag.append(el("div", p.observacoes, "sub"));
     if (p.avaliacao_tecnica && temTrampolim(p.modalidades)) {
       const marcas = new Map(Object.entries(p.avaliacao_tecnica.marcas ?? {}).map(([id, m]) => [Number(id), m]));
-      const res = cumprimentoEssenciais({ genero: p.genero, dataNascimento: p.data_nascimento, marcas, catalogo: elementosTecnicos });
+      const tri = (p.modalidades ?? []).find((m) => m.modalidade === "TRI");
+      const res = cumprimentoEssenciais({ genero: p.genero, dataNascimento: p.data_nascimento, marcas, catalogo: elementosTecnicos, escalaoInscricao: tri?.escalao });
       frag.append(cartaoEssenciais(res, { sugestao: p.estado === "pendente" }));
     }
     if (p.avaliacao_tecnica) frag.append(detalhesTecnicosProposta(p.avaliacao_tecnica));
@@ -5539,7 +5577,7 @@ function cartaoNovoGinasta() {
     chk.type = "checkbox";
     const sel = el("select");
     sel.disabled = true;
-    for (const e of escaloesTodos.filter((x) => x.modalidade === m.codigo)) sel.append(opcao(e.nome, rotuloEscalao(e)));
+    preencherEscaloes(sel, escaloesTodos.filter((x) => x.modalidade === m.codigo), null);
     chk.addEventListener("change", () => { sel.disabled = !chk.checked; });
     const linha = el("div", null, "nivel-linha");
     linha.style.marginTop = "8px";
@@ -5548,6 +5586,12 @@ function cartaoNovoGinasta() {
   });
   const grupoMod = el("div");
   for (const l of linhasMod) grupoMod.append(l.linha);
+  // Com a data de nascimento, cada modalidade só mostra os escalões dessa idade.
+  inNasc.addEventListener("change", () => {
+    for (const l of linhasMod.filter((x) => x.codigo === "TRI")) {
+      preencherEscaloes(l.sel, escaloesTodos.filter((x) => x.modalidade === "TRI"), idadeNaEpoca(inNasc.value));
+    }
+  });
 
   const btn = el("button", "Enviar proposta");
   btn.type = "submit";
