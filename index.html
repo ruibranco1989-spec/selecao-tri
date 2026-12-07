@@ -413,8 +413,56 @@
   .serie-posicao { display: flex; gap: 8px; align-items: center; }
   .serie-posicao span { min-width: 1.6rem; color: var(--muted); }
   .serie-posicao select { flex: 1; min-width: 0; }
+  /* Ficha de treino do encontro (ecrã e impressão em A4) */
+  .ficha-treino { font-size: .95rem; }
+  .ficha-treino h3 { margin: 14px 0 6px; font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; color: var(--brand); break-after: avoid; }
+  .ft-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .ft-topo img { height: 64px; width: 64px; object-fit: contain; }
+  .ft-centro { text-align: center; }
+  .ft-centro strong { display: block; font-size: 1.1rem; }
+  .ft-sub, .ft-nota { color: var(--muted); font-size: .8rem; }
+  .ft-nota { margin: 0 0 6px; }
+  .ft-caixa { border: 1px solid #333; border-radius: 4px; padding: 6px 9px; background: #fff; break-inside: avoid; }
+  .ft-titulo { font-weight: 700; margin-bottom: 3px; }
+  .ft-texto { margin: 2px 0; white-space: pre-wrap; }
+  .ft-linhas { background: repeating-linear-gradient(transparent 0 6.2mm, #c8c8c8 6.2mm 6.4mm); }
+  .ft-ident { display: grid; grid-template-columns: 30mm 1fr; gap: 12px; }
+  .ft-foto { width: 30mm; height: 38mm; border: 1px solid #333; background: #e8edf3; display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--muted); font-size: .8rem; }
+  .ft-foto img { width: 100%; height: 100%; object-fit: cover; }
+  .ft-dados { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 14px; align-content: start; }
+  .ft-dados span { display: block; font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  .ft-dados .ft-largo { grid-column: 1 / -1; }
+  .ft-dados .ft-separador { border-top: 1px solid #ccc; padding-top: 4px; margin-top: 2px; }
+  .ft-elemento { display: grid; grid-template-columns: 42% 1fr; gap: 6px; margin-bottom: 6px; break-inside: avoid; }
+  .ft-nome { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; }
+  .ft-marca { border: 1px solid #333; border-radius: 3px; padding: 0 6px; font-size: .85rem; height: fit-content; white-space: nowrap; }
+  .ft-marca small { font-weight: 400; color: var(--muted); }
+  .ft-prog { list-style: none; padding: 0; margin: 4px 0 0; }
+  .ft-prog li { display: flex; gap: 7px; align-items: center; padding: 2px 0; border-bottom: 1px dotted #bbb; min-height: 6mm; }
+  .ft-prog li:last-child { border-bottom: 0; }
+  .ft-visto { width: 3.4mm; height: 3.4mm; border: 1px solid #333; flex: none; }
+  .ft-ligacoes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .ft-linha-lig { border-bottom: 1px dotted #bbb; min-height: 6mm; padding-top: 2px; }
+  .ft-margem { margin-top: 6px; }
+  .ft-serie { display: grid; grid-template-columns: 64mm 1fr; gap: 6px; margin-bottom: 6px; break-inside: avoid; }
+  .ft-tabela { border-collapse: collapse; width: 100%; }
+  .ft-tabela td, .ft-tabela th { border: 1px solid #333; padding: 2px 5px; font-size: .85rem; height: 6mm; text-align: left; }
+  .ft-tabela th { background: #eef2f6; }
+  .ft-tabela .ft-n { width: 7mm; text-align: center; color: var(--muted); }
+  .ft-tabela .ft-v { width: 13mm; text-align: right; }
+  .ft-tabela .ft-t { width: 8mm; }
+  .ft-tabela .ft-total td { font-weight: 700; background: #eef2f6; }
+  .ft-fecho { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .ft-fecho .ft-largo { grid-column: 1 / -1; }
+  @media (max-width: 640px) {
+    .ft-elemento, .ft-serie, .ft-fecho, .ft-ident, .ft-dados { grid-template-columns: 1fr; }
+    .ft-ligacoes { grid-template-columns: 1fr 1fr; }
+  }
   @media print {
+    @page { size: A4; margin: 12mm; }
     html, body { background: #fff !important; }
+    .ficha-treino { font-size: 9.5pt; padding: 0 !important; }
+    .ficha-treino, .ficha-treino * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body * { visibility: hidden !important; }
     #ficha-encontro, #ficha-encontro * { visibility: visible !important; }
     #ficha-encontro { position: absolute; left: 0; top: 0; width: 100%; margin: 0; border: 0; box-shadow: none; }
@@ -2422,7 +2470,7 @@ async function carregarElementosTecnicos() {
   if (elementosTecnicos.length) return elementosTecnicos;
   const { data, error } = await sb
     .from("elementos_tecnicos")
-    .select("id, nivel, direcao, codigo, ordem")
+    .select("id, nivel, direcao, codigo, ordem, dificuldade")
     .order("nivel")
     .order("ordem");
   if (error) return null;
@@ -2739,7 +2787,7 @@ async function carregarEncontros() {
   }
   const lista = data ?? [];
   const partes = [el("h2", "Encontros")];
-  if (ehAdmin()) partes.push(cartaoNovoEncontro());
+  if (ehAdmin()) partes.push(cartaoNovoEncontro(), cartaoDificuldadesCatalogo());
   if (!lista.length) partes.push(el("p", "Ainda não há encontros.", "vazio"));
   for (const e of lista) partes.push(cartaoEncontro(e));
   ecra.replaceChildren(...partes);
@@ -2941,12 +2989,34 @@ async function carregarDadosFicha(c) {
     sb.from("avaliacoes_tecnicas").select("id, data, origem, criado_em, encontro_id, marcas_tecnicas(elemento_id, marca)").eq("ginasta_id", c.ginasta_id),
   ]);
   if (erroP || erroS || erroO || erroA) return null;
+  const clube = c.snap?.ginasta?.clube;
+  const [{ data: ligacoes, error: erroL }, { data: conv, error: erroC }, { data: ginasta }, { data: treinadores }] = await Promise.all([
+    sb.from("ligacoes").select("numero, posicao, elemento_id").eq("convocatoria_id", c.id),
+    sb.from("convocatorias").select("dificuldades_encontradas").eq("id", c.id).maybeSingle(),
+    sb.from("ginastas").select("data_nascimento, foto_path, treinador_id").eq("id", c.ginasta_id).maybeSingle(),
+    clube ? sb.from("treinadores").select("id, nome_completo").eq("clube", clube) : Promise.resolve({ data: [] }),
+  ]);
+  if (erroL || erroC) return null;
+  // Dados da folha impressa que não estão no snapshot: foto, data de nascimento e treinador (o atual).
+  const info = { data_nascimento: ginasta?.data_nascimento ?? null, fotoUrl: null, treinador: null };
+  if (ginasta?.foto_path) {
+    const { data: s } = await sb.storage.from("fotos").createSignedUrl(ginasta.foto_path, 3600);
+    info.fotoUrl = s?.signedUrl ?? null;
+  }
+  const trs = treinadores ?? [];
+  if (ginasta) {
+    const t = trs.find((x) => x.id === ginasta.treinador_id) ?? (trs.length === 1 ? trs[0] : null);
+    info.treinador = t?.nome_completo ?? null;
+  }
   return {
     catalogo,
     progressoes: progressoes ?? [],
     series: series ?? [],
     observacoes: observacoes ?? [],
     avaliacoes: ordenarAvaliacoes(avaliacoes ?? []),
+    ligacoes: ligacoes ?? [],
+    dificuldadesEncontradas: conv?.dificuldades_encontradas ?? null,
+    ginasta: info,
   };
 }
 
@@ -2977,7 +3047,7 @@ async function abrirFichaConvocatoria(c, voltar) {
     return;
   }
   const barra = [botaoEncontros("← Voltar", voltar), botaoEncontros("Evolução do ginasta", () => abrirEvolucao(c, voltar))];
-  if (podeEditarFicha(c.snap)) barra.push(botaoEncontros("Editar progressões e séries", () => abrirEditorFicha(c, voltar)));
+  if (podeEditarFicha(c.snap)) barra.push(botaoEncontros("Editar ficha de treino", () => abrirEditorFicha(c, voltar)));
   ecra.replaceChildren(...barra, fichaEncontro(c.snap, dados));
 }
 
@@ -2992,11 +3062,16 @@ async function abrirEditorFicha(c, voltar) {
   }
   const recarregar = () => abrirEditorFicha(c, voltar);
   // Observações e mudanças de marca são só do selecionador.
-  const secoes = [editorProgressoes(c, dados, recarregar), editorSeries(c, dados, recarregar)];
+  const secoes = [
+    editorProgressoes(c, dados, recarregar),
+    editorSeries(c, dados, recarregar),
+    editorLigacoes(c, dados, recarregar),
+    editorDificuldadesEncontradas(c, dados, recarregar),
+  ];
   if (ehAdmin()) secoes.push(editorObservacoes(c, dados, recarregar), editorMarcasEncontro(c, dados, recarregar));
   ecra.replaceChildren(
     botaoEncontros("← Ficha", () => abrirFichaConvocatoria(c, voltar)),
-    el("h2", `Progressões e séries · ${c.snap.ginasta?.nome ?? "—"}`),
+    el("h2", `Ficha de treino · ${c.snap.ginasta?.nome ?? "—"}`),
     el("p", `${c.snap.encontro?.nome ?? "—"} · ${dataSimples(c.snap.encontro?.data)}`, "sub"),
     ...secoes,
   );
@@ -3111,16 +3186,17 @@ function editorSeries(c, dados, recarregar) {
     for (let pos = 1; pos <= 10; pos++) {
       const rotulo = el("label", null, "serie-posicao");
       rotulo.append(el("span", `${pos}.`));
-      const sel = el("select");
-      sel.append(new Option("—", ""));
-      for (const cat of dados.catalogo) {
-        sel.append(new Option(`${cat.codigo} · ${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.nivel}.º nível`, String(cat.id)));
-      }
-      sel.value = atuais.has(pos) ? String(atuais.get(pos)) : "";
+      const sel = selectElementoCatalogo(dados.catalogo, atuais.get(pos), `Série ${numero}, posição ${pos}`);
+      sel.addEventListener("change", () => atualizarTotal());
       rotulo.append(sel);
       grelha.append(rotulo);
       selects.push(sel);
     }
+    const totalSerie = el("p", null, "sub");
+    const atualizarTotal = () => {
+      const cats = selects.map((x) => dados.catalogo.find((k) => String(k.id) === x.value)).filter(Boolean);
+      totalSerie.textContent = `Dificuldade total: ${formatarDificuldade(somaDificuldade(cats))}`;
+    };
     const guardar = botaoEncontros(`Guardar série ${numero}`, async () => {
       const ids = selects.map((s) => (s.value ? Number(s.value) : null));
       guardar.disabled = true;
@@ -3133,109 +3209,339 @@ function editorSeries(c, dados, recarregar) {
       await recarregar();
       avisoEncontros(`Série ${numero} guardada.`);
     }, "principal");
-    bloco.append(grelha, guardar);
+    atualizarTotal();
+    bloco.append(grelha, totalSerie, guardar);
     cartaoS.append(bloco);
   }
   return cartaoS;
 }
 
-// Ficha impressível: saltos em aprendizagem (B e C) da última avaliação, com as progressões escritas,
-// as duas séries (ou linhas em branco) e espaço para as ligações e as observações.
-function fichaEncontro(snap, dados) {
-  const enc = snap.encontro ?? {};
-  const gin = snap.ginasta ?? {};
-  const folha = el("article", null, "ficha-encontro");
-  folha.id = "ficha-encontro";
-  folha.append(
-    el("h2", enc.nome ?? "Encontro"),
-    el("p", `${dataSimples(enc.data)}${enc.local ? " · " + enc.local : ""}`, "sub"),
-    el("p", `${gin.nome ?? "—"} · ${nomeClube(gin.clube) ?? "—"} · ${gin.escalao ?? "sem escalão em trampolim"}`),
-  );
+// ---------- Ficha de treino (fase 4): dificuldade, ligações e dificuldades encontradas ----------
 
-  folha.append(el("h3", "Saltos em aprendizagem"));
-  const elementos = snap.elementos ?? [];
-  if (!elementos.length) {
-    folha.append(el("p", "Sem saltos em aprendizagem na última avaliação.", "vazio"));
-  } else {
-    const t = el("table", null, "ficha-tabela");
+const formatarDificuldade = (v) => (v == null || v === "" ? "—" : Number(v).toFixed(1).replace(".", ","));
+const somaDificuldade = (cats) => cats.reduce((t, c) => t + (c?.dificuldade != null ? Number(c.dificuldade) : 0), 0);
+const rotuloElementoCatalogo = (cat) =>
+  `${cat.codigo} · ${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.nivel}.º nível · ${formatarDificuldade(cat.dificuldade)}`;
+
+// Uma lista de selects com todo o catálogo (para séries e ligações).
+function selectElementoCatalogo(catalogo, valor, rotulo) {
+  const sel = el("select");
+  sel.append(new Option("—", ""));
+  for (const cat of catalogo) sel.append(new Option(rotuloElementoCatalogo(cat), String(cat.id)));
+  sel.value = valor != null ? String(valor) : "";
+  sel.setAttribute("aria-label", rotulo);
+  return sel;
+}
+
+function editorLigacoes(c, dados, recarregar) {
+  const cartaoL = cartao(
+    el("strong", "Ligações"),
+    el("p", "Até 4 ligações, cada uma com 2 a 4 elementos seguidos. Uma ligação toda em «—» fica apagada. As que não forem registadas podem ser escritas à mão na ficha impressa.", "sub"),
+  );
+  for (const numero of [1, 2, 3, 4]) {
+    const bloco = el("div", null, "serie-bloco");
+    bloco.append(el("h4", `Ligação ${numero}`));
+    const atuais = new Map(dados.ligacoes.filter((l) => l.numero === numero).map((l) => [l.posicao, l.elemento_id]));
+    const grelha = el("div", null, "serie-grelha");
+    const selects = [];
+    for (let pos = 1; pos <= 4; pos++) {
+      const rotulo = el("label", null, "serie-posicao");
+      rotulo.append(el("span", `${pos}.`));
+      const sel = selectElementoCatalogo(dados.catalogo, atuais.get(pos), `Ligação ${numero}, elemento ${pos}`);
+      rotulo.append(sel);
+      grelha.append(rotulo);
+      selects.push(sel);
+    }
+    const guardar = botaoEncontros(`Guardar ligação ${numero}`, async () => {
+      const ids = selects.map((s) => (s.value ? Number(s.value) : null));
+      guardar.disabled = true;
+      const { error } = await sb.rpc("guardar_ligacao", { p_convocatoria_id: c.id, p_numero: numero, p_elementos: ids });
+      guardar.disabled = false;
+      if (error) {
+        avisoEncontros(error.message || "Não foi possível guardar a ligação.", true);
+        return;
+      }
+      await recarregar();
+      avisoEncontros(`Ligação ${numero} guardada.`);
+    }, "principal");
+    bloco.append(grelha, guardar);
+    cartaoL.append(bloco);
+  }
+  return cartaoL;
+}
+
+function editorDificuldadesEncontradas(c, dados, recarregar) {
+  const cartaoD = cartao(
+    el("strong", "Dificuldades encontradas"),
+    el("p", "Espaço livre para os treinadores registarem as dificuldades sentidas neste encontro. Sai na ficha impressa.", "sub"),
+  );
+  const txt = el("textarea");
+  txt.rows = 5;
+  txt.maxLength = 4000;
+  txt.value = dados.dificuldadesEncontradas ?? "";
+  txt.setAttribute("aria-label", "Dificuldades encontradas");
+  const guardar = botaoEncontros("Guardar", async () => {
+    guardar.disabled = true;
+    const { error } = await sb.rpc("guardar_dificuldades_encontradas", { p_convocatoria_id: c.id, p_texto: txt.value });
+    guardar.disabled = false;
+    if (error) {
+      avisoEncontros(error.message || "Não foi possível guardar.", true);
+      return;
+    }
+    await recarregar();
+    avisoEncontros("Dificuldades encontradas guardadas.");
+  }, "principal");
+  guardar.style.marginTop = "8px";
+  cartaoD.append(txt, guardar);
+  return cartaoD;
+}
+
+// Selecionador: valor de dificuldade de cada elemento do catálogo (calculado pelo CoP FIG; pode corrigir).
+function cartaoDificuldadesCatalogo() {
+  const c = cartao();
+  const det = el("details");
+  det.append(el("summary", "Dificuldade dos elementos (Código FIG 2025-2028)"));
+  det.addEventListener("toggle", async () => {
+    if (!det.open || det.dataset.carregado) return;
+    det.dataset.carregado = "1";
+    const catalogo = await carregarElementosTecnicos();
+    if (!catalogo) {
+      det.append(el("p", "Não foi possível carregar o catálogo.", "vazio"));
+      return;
+    }
+    det.append(el("p", "Os valores foram calculados a partir do código de cada elemento. Corrige aqui os que estiverem errados ou em falta; a soma das séries na ficha usa estes valores.", "sub"));
+    const t = el("table", null, "tabela-ginastas");
     const cab = el("tr");
-    for (const c of ["Rotações", "Elemento", "Marca", "Progressões", "Observações"]) cab.append(el("th", c));
+    for (const h of ["Nível", "Rotações", "Elemento", "Dificuldade"]) cab.append(el("th", h));
     t.append(el("thead"), el("tbody"));
     t.querySelector("thead").append(cab);
-    for (const e of elementos) {
+    for (const cat of catalogo) {
       const linha = el("tr");
-      const progressoes = el("td", null, "celula-branca");
-      for (const p of progressoesDoSalto(e, dados)) progressoes.append(el("div", `${p.ordem}. ${p.texto}`));
-      const catSalto = elementoDoCatalogo(e, dados.catalogo);
-      const observacoesSalto = el("td", null, "celula-branca");
-      for (const o of dados.observacoes) {
-        if (o.alvo === "elemento" && catSalto && o.elemento_id === catSalto.id) observacoesSalto.append(el("div", textoObservacaoFicha(o)));
-      }
-      linha.append(
-        el("td", DIRECAO_TECNICA[e.direcao] ?? e.direcao),
-        el("td", e.codigo),
-        celulaMarcaFicha(e, catSalto, dados),
-        progressoes,
-        observacoesSalto,
-      );
+      const inp = el("input");
+      inp.type = "number";
+      inp.min = "0";
+      inp.max = "9.9";
+      inp.step = "0.1";
+      inp.style.maxWidth = "7rem";
+      inp.value = cat.dificuldade != null ? String(cat.dificuldade) : "";
+      inp.setAttribute("aria-label", `Dificuldade de ${cat.codigo}`);
+      inp.addEventListener("change", async () => {
+        const valor = inp.value === "" ? null : Number(inp.value);
+        const { error } = await sb.rpc("definir_dificuldade", { p_elemento_id: cat.id, p_valor: valor });
+        if (error) {
+          avisoEncontros(error.message || "Não foi possível guardar a dificuldade.", true);
+          inp.value = cat.dificuldade != null ? String(cat.dificuldade) : "";
+          return;
+        }
+        cat.dificuldade = valor;
+        avisoEncontros(`Dificuldade de ${cat.codigo} guardada.`);
+      });
+      const celula = el("td");
+      celula.append(inp);
+      linha.append(el("td", `${cat.nivel}.º`), el("td", DIRECAO_TECNICA[cat.direcao] ?? cat.direcao), el("td", cat.codigo), celula);
       t.querySelector("tbody").append(linha);
     }
     const wrap = el("div");
     wrap.style.overflowX = "auto";
     wrap.append(t);
-    folha.append(wrap);
+    det.append(wrap);
+  });
+  c.append(det);
+  return c;
+}
+
+// ----- Ficha impressa -----
+
+// Caixa com título e espaço para escrever: o texto já registado (se houver) e linhas em branco.
+function caixaEscrita(titulo, textos = [], linhas = 4, classe = "") {
+  const caixa = el("div", null, `ft-caixa ${classe}`.trim());
+  caixa.append(el("div", titulo, "ft-titulo"));
+  for (const t of textos) caixa.append(el("p", t, "ft-texto"));
+  const espaco = el("div", null, "ft-linhas");
+  espaco.style.minHeight = `${Math.max(1, linhas) * 6.4}mm`;
+  caixa.append(espaco);
+  return caixa;
+}
+
+function marcaFinalFicha(e, cat, dados) {
+  const ultima = dados.avaliacoes[0];
+  let final = e.marca;
+  if (ultima && cat) final = (ultima.marcas_tecnicas ?? []).find((m) => m.elemento_id === cat.id)?.marca ?? SEM_MARCA;
+  return final;
+}
+
+function fichaEncontro(snap, dados) {
+  const enc = snap.encontro ?? {};
+  const gin = snap.ginasta ?? {};
+  const info = dados.ginasta ?? {};
+  const folha = el("article", null, "ficha-encontro ficha-treino");
+  folha.id = "ficha-encontro";
+
+  // Cabeçalho: logótipos e título.
+  const topo = el("div", null, "ft-topo");
+  const logoAssoc = document.querySelector(".logo-agdl")?.src;
+  const imgA = el("img");
+  if (logoAssoc) imgA.src = logoAssoc;
+  imgA.alt = "AGDL";
+  const centro = el("div", null, "ft-centro");
+  centro.append(el("strong", "Ficha de treino — Encontro da Seleção"), el("span", "Trampolim · Seleção Territorial 2026", "ft-sub"));
+  const imgC = el("img");
+  imgC.alt = nomeClube(gin.clube) ?? "";
+  if (LOGOS[gin.clube]) imgC.src = LOGOS[gin.clube];
+  else imgC.style.visibility = "hidden";
+  topo.append(imgA, centro, imgC);
+  folha.append(topo);
+
+  // Identificação: foto e dados.
+  const ident = el("div", null, "ft-caixa ft-ident");
+  const foto = el("div", null, "ft-foto");
+  if (info.fotoUrl) {
+    const img = el("img");
+    img.src = info.fotoUrl;
+    img.alt = gin.nome ?? "";
+    foto.append(img);
+  } else {
+    foto.append(el("span", "Sem foto"));
+  }
+  const elementos = snap.elementos ?? [];
+  const dadosG = el("div", null, "ft-dados");
+  const campoFicha = (rotulo, valor, largo = false) => {
+    const d = el("div", null, largo ? "ft-largo" : null);
+    d.append(el("span", rotulo), el("b", valor ?? "—"));
+    return d;
+  };
+  const nB = elementos.filter((e) => e.marca === "B").length;
+  const nC = elementos.filter((e) => e.marca === "C").length;
+  dadosG.append(
+    campoFicha("Ginasta", gin.nome, true),
+    campoFicha("Clube", nomeClube(gin.clube)),
+    campoFicha("Escalão", gin.escalao ?? "sem escalão em trampolim"),
+    campoFicha("Data de nascimento", info.data_nascimento ? dataSimples(info.data_nascimento) : "—"),
+    campoFicha("Treinador", info.treinador ?? "—"),
+  );
+  const sep = campoFicha("Encontro", `${enc.nome ?? "—"} · ${dataSimples(enc.data)}${enc.local ? " · " + enc.local : ""}`, true);
+  sep.classList.add("ft-separador");
+  dadosG.append(
+    sep,
+    campoFicha("Ficha técnica de referência", snap.avaliacao?.data ? dataSimples(snap.avaliacao.data) : "—"),
+    campoFicha("Elementos em aprendizagem", `${elementos.length} (${nB} a B · ${nC} a C)`),
+  );
+  ident.append(foto, dadosG);
+  folha.append(ident);
+
+  // Elementos em aprendizagem.
+  folha.append(el("h3", "Elementos em aprendizagem e progressões"));
+  if (!elementos.length) {
+    folha.append(el("p", "Sem elementos em aprendizagem na ficha técnica.", "vazio"));
+  } else {
+    folha.append(el("p", "Vêm da ficha técnica (marcas B e C). As progressões são as que o treinador indicou; o quadrado serve para marcar o que foi feito.", "ft-nota"));
+  }
+  for (const e of elementos) {
+    const cat = elementoDoCatalogo(e, dados.catalogo);
+    const final = marcaFinalFicha(e, cat, dados);
+    const linha = el("div", null, "ft-elemento");
+    const esq = el("div", null, "ft-caixa");
+    const nome = el("div", null, "ft-nome");
+    const marca = el("span", final, "ft-marca");
+    if (final !== e.marca) marca.append(el("small", ` era ${e.marca}`));
+    nome.append(el("span", `${e.codigo}`), marca);
+    esq.append(nome, el("div", `${DIRECAO_TECNICA[e.direcao] ?? e.direcao} · dificuldade ${formatarDificuldade(cat?.dificuldade)}`, "ft-sub"));
+    const lista = el("ul", null, "ft-prog");
+    const progs = progressoesDoSalto(e, dados);
+    for (const p of progs) {
+      const li = el("li");
+      li.append(el("span", null, "ft-visto"), el("span", p.texto));
+      lista.append(li);
+    }
+    for (let i = 0; i < Math.max(1, 3 - progs.length); i++) {
+      const li = el("li");
+      li.append(el("span", null, "ft-visto"), el("span", " "));
+      lista.append(li);
+    }
+    esq.append(lista);
+    const obs = dados.observacoes
+      .filter((o) => o.alvo === "elemento" && cat && o.elemento_id === cat.id)
+      .map(textoObservacaoFicha);
+    linha.append(esq, caixaEscrita("Observações", obs, 4));
+    folha.append(linha);
   }
 
-  folha.append(el("h3", "Ligações (2 a 4 elementos seguidos)"), linhasEmBranco(3));
-  folha.append(el("h3", "Série 1 (10 elementos)"), linhasSerie(1, dados), observacoesSerie(1, dados));
-  folha.append(el("h3", "Série 2 (10 elementos)"), linhasSerie(2, dados), observacoesSerie(2, dados));
-  folha.append(el("h3", "Observações"));
-  for (const o of dados.observacoes) {
-    if (o.alvo === "geral") folha.append(el("p", textoObservacaoFicha(o)));
+  // Ligações: as registadas e caixas em branco até 4.
+  folha.append(el("h3", "Ligações"));
+  const ligs = el("div", null, "ft-ligacoes");
+  const numeros = [...new Set(dados.ligacoes.map((l) => l.numero))].sort((a, b) => a - b);
+  for (const numero of numeros) {
+    const cats = dados.ligacoes
+      .filter((l) => l.numero === numero)
+      .sort((a, b) => a.posicao - b.posicao)
+      .map((l) => dados.catalogo.find((x) => x.id === l.elemento_id));
+    const caixa = el("div", null, "ft-caixa");
+    caixa.append(el("div", `Ligação ${numero}`, "ft-titulo"));
+    for (const cat of cats) caixa.append(el("div", cat ? cat.codigo : "—", "ft-linha-lig"));
+    for (let i = cats.length; i < 4; i++) caixa.append(el("div", " ", "ft-linha-lig"));
+    caixa.append(el("div", `Dif. ${formatarDificuldade(somaDificuldade(cats))}`, "ft-sub"));
+    ligs.append(caixa);
   }
-  folha.append(linhasEmBranco(4));
+  for (let i = numeros.length; i < 4; i++) {
+    const caixa = el("div", null, "ft-caixa");
+    caixa.append(el("div", `Ligação ${i + 1}`, "ft-titulo"));
+    for (let j = 0; j < 4; j++) caixa.append(el("div", " ", "ft-linha-lig"));
+    ligs.append(caixa);
+  }
+  folha.append(ligs, caixaEscrita("Observações das ligações", [], 2, "ft-margem"));
+
+  // Séries propostas, com a dificuldade de cada elemento e o total.
+  folha.append(el("h3", "Séries propostas"));
+  for (const numero of [1, 2]) {
+    const porPosicao = new Map(dados.series.filter((s) => s.numero === numero).map((s) => [s.posicao, s.elemento_id]));
+    const linha = el("div", null, "ft-serie");
+    const t = el("table", null, "ft-tabela");
+    const cab = el("tr");
+    const th = el("th", `Série ${numero}`);
+    th.colSpan = 2;
+    cab.append(th, el("th", "Dif."), el("th", "✓"));
+    t.append(cab);
+    const cats = [];
+    for (let pos = 1; pos <= 10; pos++) {
+      const id = porPosicao.get(pos);
+      const cat = id != null ? dados.catalogo.find((x) => x.id === id) : null;
+      if (cat) cats.push(cat);
+      const tr = el("tr");
+      tr.append(el("td", String(pos), "ft-n"), el("td", cat ? cat.codigo : ""), el("td", cat ? formatarDificuldade(cat.dificuldade) : "", "ft-v"), el("td", "", "ft-t"));
+      t.append(tr);
+    }
+    const total = el("tr", null, "ft-total");
+    const tdT = el("td", "Total");
+    tdT.colSpan = 2;
+    total.append(tdT, el("td", cats.length ? formatarDificuldade(somaDificuldade(cats)) : "", "ft-v"), el("td"));
+    t.append(total);
+    const obs = dados.observacoes.filter((o) => o.alvo === "serie" && o.serie_numero === numero).map(textoObservacaoFicha);
+    linha.append(t, caixaEscrita("Observações", obs, 9));
+    folha.append(linha);
+  }
+
+  // Dificuldades encontradas (treinadores) e fecho do encontro.
+  folha.append(el("h3", "Dificuldades encontradas"));
+  folha.append(caixaEscrita("Registadas pelos treinadores", dados.dificuldadesEncontradas ? [dados.dificuldadesEncontradas] : [], 3));
+  folha.append(el("h3", "Fecho do encontro"));
+  const fecho = el("div", null, "ft-fecho");
+  const gerais = dados.observacoes.filter((o) => o.alvo === "geral").map(textoObservacaoFicha);
+  fecho.append(
+    caixaEscrita("Pontos fortes", [], 3),
+    caixaEscrita("A trabalhar até ao próximo encontro", [], 3),
+    caixaEscrita("Observações finais do encontro", gerais, 3, "ft-largo"),
+  );
+  folha.append(fecho);
 
   const imprimir = botaoEncontros("Imprimir", () => window.print(), "principal");
+  imprimir.style.marginTop = "14px";
   folha.append(imprimir);
   return folha;
-}
-
-function linhasEmBranco(n) {
-  const bloco = el("div");
-  for (let i = 0; i < n; i++) bloco.append(el("div", null, "linha-branca"));
-  return bloco;
-}
-
-// As dez posições de uma série: o elemento escrito pelo treinador, ou a linha em branco.
-function linhasSerie(numero, dados) {
-  const bloco = el("div");
-  const porPosicao = new Map(dados.series.filter((s) => s.numero === numero).map((s) => [s.posicao, s.elemento_id]));
-  for (let pos = 1; pos <= 10; pos++) {
-    const linha = el("div", null, "linha-numerada");
-    const id = porPosicao.get(pos);
-    const cat = id != null ? dados.catalogo.find((x) => x.id === id) : null;
-    linha.append(el("span", String(pos)), el("span", cat ? `${cat.codigo} · ${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao}` : null));
-    bloco.append(linha);
-  }
-  return bloco;
 }
 
 // ---------- Observações, mudanças de marca e evolução (fase 3) ----------
 
 const textoObservacaoFicha = (o) => (o.visibilidade === "privada" ? `${o.texto} (privada)` : o.texto);
-
-// Marca da ficha: a da última avaliação, que depois do encontro é o resultado final do processo.
-// Se mudou desde a convocatória, a célula indica a marca que tinha (a convocatória fica como registo).
-function celulaMarcaFicha(e, cat, dados) {
-  const ultima = dados.avaliacoes[0];
-  let final = e.marca;
-  if (ultima && cat) {
-    final = (ultima.marcas_tecnicas ?? []).find((m) => m.elemento_id === cat.id)?.marca ?? SEM_MARCA;
-  }
-  const celula = el("td", final, "ficha-marca");
-  if (final !== e.marca) celula.append(el("div", `era ${e.marca}`, "sub"));
-  return celula;
-}
 
 function rotuloAlvoObservacao(o, dados) {
   if (o.alvo === "serie") return `Série ${o.serie_numero}`;
@@ -3407,14 +3713,6 @@ function editorMarcasEncontro(c, dados, recarregar) {
 }
 
 // Observações de uma série: por baixo das dez posições da série, na ficha.
-function observacoesSerie(numero, dados) {
-  const bloco = el("div", null, "obs-serie");
-  for (const o of dados.observacoes) {
-    if (o.alvo === "serie" && o.serie_numero === numero) bloco.append(el("p", textoObservacaoFicha(o)));
-  }
-  return bloco;
-}
-
 // Evolução do ginasta: o percurso de cada salto nas avaliações e as observações de todos os encontros.
 // O clube recebe só as observações «clube» (a base de dados filtra as privadas).
 async function carregarEvolucao(c) {
