@@ -416,6 +416,19 @@
   .obs-nova input[type="text"] { flex: 1 1 16rem; }
   .obs-lista { padding-left: 1.2rem; }
   .obs-lista li { margin: 4px 0; }
+  .obs-item { margin-top: 10px; padding: 8px 10px; border: 1px dashed var(--line-forte); border-radius: var(--raio-pequeno); background: #fafbfd; display: grid; gap: 6px; }
+  .obs-item-titulo { font-size: .8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  .obs-item .obs-lista { margin: 0; padding-left: 1.1rem; }
+  .obs-item .obs-lista:empty { display: none; }
+  .obs-item textarea { width: 100%; box-sizing: border-box; min-height: 4.5em; resize: vertical; font: inherit; }
+  .obs-item .obs-lista li { margin: 2px 0 6px; }
+  .obs-item .obs-lista button { padding: 2px 8px; font-size: .78rem; min-height: 0; margin: 2px 4px 0 0; }
+  .colunas-saltos:has(.obs-item) { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .obs-item-acoes { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  .obs-item-acoes select { width: auto; }
+  .obs-vis { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); }
+  .obs-vis.obs-privada { background: var(--bad-bg); color: var(--bad); }
+  .obs-texto { white-space: pre-wrap; }
   .obs-encontro h4 { margin: 14px 0 4px; font-size: .95rem; }
   .obs-serie { margin-top: 8px; }
   .obs-serie p { margin: 4px 0; font-size: .95rem; }
@@ -3393,7 +3406,7 @@ async function abrirEditorFicha(c, voltar) {
     editorLigacoes(c, dados, recarregar),
     editorDificuldadesEncontradas(c, dados, recarregar),
   ];
-  if (ehAdmin()) secoes.push(editorObservacoes(c, dados, recarregar));
+  if (ehAdmin()) secoes.push(cartaoObservacoesGerais(c, dados));
   ecra.replaceChildren(
     botaoEncontros("← Ficha", () => abrirFichaConvocatoria(c, voltar)),
     el("h2", `Ficha de treino · ${c.snap.ginasta?.nome ?? "—"}`),
@@ -3460,6 +3473,7 @@ function editorProgressoes(c, dados, recarregar) {
       await recarregar();
     });
     bloco.append(lista, form);
+    if (ehAdmin()) bloco.append(caixaObservacoes(c, dados, { alvo: "elemento", elemento_id: cat.id }));
     cartaoP.append(bloco);
   }
   if (subirMarcas) {
@@ -3785,6 +3799,7 @@ function editorSeries(c, dados, recarregar) {
   const juntar = (numero) => {
     const atuais = new Map(dados.series.filter((s) => s.numero === numero).map((s) => [s.posicao, s.elemento_id]));
     const col = colunaSaltos(dados, `Série ${numero}`, 10, atuais);
+    if (ehAdmin()) col.bloco.append(caixaObservacoes(c, dados, { alvo: "serie", serie_numero: numero }));
     colunas.push({ numero, campos: col.campos });
     grelha.append(col.bloco);
   };
@@ -3824,6 +3839,7 @@ function editorLigacoes(c, dados, recarregar) {
   const juntar = (numero) => {
     const atuais = new Map(dados.ligacoes.filter((l) => l.numero === numero).map((l) => [l.posicao, l.elemento_id]));
     const col = colunaSaltos(dados, `Ligação ${numero}`, 4, atuais);
+    if (ehAdmin()) col.bloco.append(caixaObservacoes(c, dados, { alvo: "ligacao", ligacao_numero: numero }));
     colunas.push({ numero, campos: col.campos });
     grelha.append(col.bloco);
   };
@@ -4192,81 +4208,90 @@ function rotuloAlvoObservacao(o, dados) {
 }
 
 // Observações do selecionador: por salto (só os saltos da ficha), por série ou gerais.
-function editorObservacoes(c, dados, recarregar) {
-  const cartaoO = cartao(
-    el("strong", "Observações"),
-    el("p", "«Clube» é visível pelo clube. «Privada» fica só para o selecionador e não sai na ficha do clube.", "sub"),
-  );
+// Observações junto de cada item (salto, série, ligação) e as gerais. Só o selecionador.
+// Guardar, editar ou apagar só atualiza a lista desta caixa: o resto do ecrã (séries por guardar, etc.) fica.
+const observacaoDoAlvo = (o, alvo) =>
+  o.alvo === alvo.alvo
+  && (alvo.alvo !== "elemento" || o.elemento_id === alvo.elemento_id)
+  && (alvo.alvo !== "serie" || o.serie_numero === alvo.serie_numero)
+  && (alvo.alvo !== "ligacao" || o.ligacao_numero === alvo.ligacao_numero);
 
-  const form = el("form", null, "obs-nova");
-  const sAlvo = el("select");
-  for (const [valor, rotulo] of [["elemento", "Salto"], ["serie", "Série"], ["ligacao", "Ligação"], ["geral", "Geral"]]) sAlvo.append(new Option(rotulo, valor));
-  const sElemento = el("select");
-  sElemento.append(new Option("—", ""));
-  for (const e of c.snap.elementos ?? []) {
-    const cat = elementoDoCatalogo(e, dados.catalogo);
-    if (cat) sElemento.append(new Option(`${DIRECAO_TECNICA[cat.direcao] ?? cat.direcao} · ${cat.codigo}`, String(cat.id)));
-  }
-  const sSerie = el("select");
-  for (let n = 1; n <= SERIES_MAX; n++) sSerie.append(new Option(`Série ${n}`, String(n)));
-  // Ligações: as registadas e mais uma (a que se escreve à mão na ficha impressa).
-  const sLigacao = el("select");
-  for (let n = 1; n <= Math.min(LIGACOES_MAX, quantasLigacoes(dados) + 1); n++) sLigacao.append(new Option(`Ligação ${n}`, String(n)));
-  const sVisibilidade = el("select");
-  sVisibilidade.append(new Option("Clube", "clube"), new Option("Privada", "privada"));
-  const inTexto = el("input");
-  inTexto.type = "text";
-  inTexto.maxLength = 500;
-  inTexto.setAttribute("aria-label", "Texto da observação");
-  const btn = el("button", "Acrescentar observação");
-  btn.type = "submit";
-  btn.className = "secundario";
-  const wElemento = campo("Salto", sElemento);
-  const wSerie = campo("Série", sSerie);
-  const wLigacao = campo("Ligação", sLigacao);
-  const atualizarAlvo = () => {
-    wElemento.hidden = sAlvo.value !== "elemento";
-    wSerie.hidden = sAlvo.value !== "serie";
-    wLigacao.hidden = sAlvo.value !== "ligacao";
+async function recarregarObservacoes(c, dados) {
+  const { data, error } = await sb.from("observacoes")
+    .select("id, alvo, elemento_id, serie_numero, ligacao_numero, texto, visibilidade, criado_em")
+    .eq("convocatoria_id", c.id)
+    .order("criado_em");
+  if (!error) dados.observacoes = data ?? [];
+  return !error;
+}
+
+function caixaObservacoes(c, dados, alvo, titulo = "Observações") {
+  const caixa = el("div", null, "obs-item");
+  caixa.append(el("div", titulo, "obs-item-titulo"));
+  const lista = el("ul", null, "obs-lista");
+  const desenhar = () => {
+    const minhas = dados.observacoes.filter((o) => observacaoDoAlvo(o, alvo));
+    lista.replaceChildren(...minhas.map((o) => linhaObservacao(o, dados, refrescar)));
   };
-  sAlvo.addEventListener("change", atualizarAlvo);
-  atualizarAlvo();
-  form.append(campo("Onde", sAlvo), wElemento, wSerie, wLigacao, campo("Visibilidade", sVisibilidade), campo("Texto", inTexto), btn);
-  form.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const alvo = sAlvo.value;
+  const refrescar = async () => {
+    await recarregarObservacoes(c, dados);
+    desenhar();
+  };
+  const texto = el("textarea");
+  texto.rows = 3;
+  texto.maxLength = 500;
+  texto.placeholder = "Escreve a observação…";
+  texto.setAttribute("aria-label", `Nova observação: ${titulo}`);
+  const vis = el("select");
+  vis.append(new Option("Clube", "clube"), new Option("Privada", "privada"));
+  vis.setAttribute("aria-label", "Visibilidade");
+  const btn = botaoEncontros("Acrescentar", async () => {
+    const t = texto.value.trim();
+    if (!t) {
+      avisoEncontros("Escreve a observação antes de a acrescentar.", true);
+      return;
+    }
     btn.disabled = true;
     const { error } = await sb.rpc("registar_observacao", {
       p_convocatoria_id: c.id,
-      p_alvo: alvo,
-      p_elemento_id: alvo === "elemento" && sElemento.value ? Number(sElemento.value) : null,
-      p_serie_numero: alvo === "serie" ? Number(sSerie.value) : null,
-      p_texto: inTexto.value.trim(),
-      p_visibilidade: sVisibilidade.value,
-      p_ligacao_numero: alvo === "ligacao" ? Number(sLigacao.value) : null,
+      p_alvo: alvo.alvo,
+      p_elemento_id: alvo.elemento_id ?? null,
+      p_serie_numero: alvo.serie_numero ?? null,
+      p_texto: t,
+      p_visibilidade: vis.value,
+      p_ligacao_numero: alvo.ligacao_numero ?? null,
     });
     btn.disabled = false;
     if (error) {
       avisoEncontros(error.message || "Não foi possível guardar a observação.", true);
       return;
     }
-    await recarregar();
+    texto.value = "";
+    await refrescar();
     avisoEncontros("Observação guardada.");
   });
+  const acoes = el("div", null, "obs-item-acoes");
+  acoes.append(vis, btn);
+  caixa.append(lista, texto, acoes);
+  desenhar();
+  return caixa;
+}
 
-  const lista = el("ul", null, "obs-lista");
-  for (const o of dados.observacoes) lista.append(linhaObservacao(o, dados, recarregar));
-  if (!lista.children.length) lista.append(el("li", "Ainda sem observações.", "vazio"));
-  cartaoO.append(form, lista);
+function cartaoObservacoesGerais(c, dados) {
+  const cartaoO = cartao(
+    el("strong", "Observações gerais do encontro"),
+    el("p", "As observações de cada salto, série e ligação estão junto deles, acima. «Clube» é visível pelo clube; «Privada» fica só para o selecionador e não sai na ficha do clube.", "sub"),
+  );
+  cartaoO.append(caixaObservacoes(c, dados, { alvo: "geral" }, "Gerais"));
   return cartaoO;
 }
 
 function linhaObservacao(o, dados, recarregar) {
   const li = el("li");
-  li.append(el("strong", rotuloAlvoObservacao(o, dados)), " · ", el("span", o.visibilidade === "privada" ? "privada" : "clube", "sub"), " — ", el("span", o.texto));
+  li.append(el("span", o.visibilidade === "privada" ? "privada" : "clube", `obs-vis obs-${o.visibilidade}`), " ", el("span", o.texto, "obs-texto"));
   const editar = botaoEncontros("Editar", () => {
-    const inp = el("input");
-    inp.type = "text";
+    const inp = el("textarea");
+    inp.rows = 3;
     inp.maxLength = 500;
     inp.value = o.texto;
     inp.setAttribute("aria-label", "Texto da observação");
