@@ -744,14 +744,11 @@ img.menu-icone { object-fit: contain; }
 }
 .form-detalhes-encontro textarea { width: 100%; min-height: 64px; resize: vertical; }
 .barra-documento { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; align-items: center; }
-.form-selecionador { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 14px; margin-bottom: 10px; }
-.form-selecionador > * { min-width: 0; }
-.form-selecionador button { justify-self: start; width: auto; margin-top: 12px; }
-@media (min-width: 800px) {
-  .form-selecionador { grid-template-columns: 110px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) auto; align-items: end; }
-  .form-selecionador button { margin-top: 0; }
-}
-.form-selecionador .modalidade-sel { font-weight: 600; padding-bottom: 10px; }
+.selecionador-cab { display: flex; gap: 12px; align-items: center; }
+.selecionador-cab h4 { margin: 0; font-size: 1.02rem; }
+.selecionador-cab .plantel-subtitulo { margin: 2px 0 0; font-size: .85rem; }
+.selecionador-foto { width: 64px; height: 80px; object-fit: cover; border-radius: var(--raio-pequeno); flex: none; background: #e9eef4; }
+.selecionador-foto.sem-foto { display: grid; place-items: center; font-size: 1.6rem; font-weight: 700; color: var(--muted); }
 
 /* Documento de convocatória: folha A4 no ecrã, impressa sem o resto da aplicação */
 .cv-doc { background: #fff; color: #1d2330; max-width: 210mm; margin: 0 auto; padding: 14mm 15mm 12mm;
@@ -3370,44 +3367,166 @@ function tabelaConvocadosSimples(e, convocados) {
 }
 
 // Selecionadores territoriais (1 de Trampolim e 1 de DMT): assinam as convocatórias da modalidade.
+// Na aba Geral, com a mesma ficha dos treinadores dos clubes e foto.
 async function cartaoSelecionadores() {
-  const c = cartao(el("strong", "Selecionadores territoriais"), el("p", "Assinam as convocatórias da respetiva modalidade.", "sub"));
-  const { data, error } = await sb.from("selecionadores").select("modalidade, nome, telefone, email");
+  const secao = el("section", null, "plantel-secao");
+  await preencherSelecionadores(secao);
+  return secao;
+}
+
+async function preencherSelecionadores(secao) {
+  const { data, error } = await sb.from("selecionadores").select("*");
+  const titulo = el("h3", "Selecionadores territoriais");
   if (error) {
-    c.append(el("p", "Não foi possível carregar os selecionadores.", "vazio"));
-    return c;
+    secao.replaceChildren(titulo, el("p", "Não foi possível carregar os selecionadores.", "vazio"));
+    return;
   }
+  const lista = data ?? [];
+  const caminhos = lista.map((x) => x.foto_path).filter(Boolean);
+  const urls = new Map();
+  if (caminhos.length) {
+    const { data: assinadas } = await sb.storage.from("fotos").createSignedUrls(caminhos, 3600);
+    for (const u of assinadas ?? []) if (u.signedUrl) urls.set(u.path, u.signedUrl);
+  }
+  const grelha = el("div", null, "plantel-treinadores");
   for (const mod of ["TRI", "DMT"]) {
-    const atual = (data ?? []).find((x) => x.modalidade === mod) ?? {};
-    const form = el("form", null, "form-selecionador");
-    const entrada = (tipo, valor, max) => {
-      const i = el("input");
-      i.type = tipo;
-      i.maxLength = max;
-      i.value = valor ?? "";
-      return i;
-    };
-    const inNome = entrada("text", atual.nome, 120);
-    const inTel = entrada("tel", atual.telefone, 30);
-    const inEmail = entrada("email", atual.email, 120);
-    const btn = el("button", "Guardar", "secundario");
-    btn.type = "submit";
-    const msg = el("div", null, "msg");
-    msg.style.gridColumn = "1 / -1";
-    form.append(el("div", NOME_MODALIDADE[mod], "modalidade-sel"), campo("Nome", inNome), campo("Telefone", inTel), campo("E-mail", inEmail), btn, msg);
-    form.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      btn.disabled = true;
-      const { error: erro } = await sb.rpc("guardar_selecionador", {
-        p_modalidade: mod, p_nome: inNome.value.trim(), p_telefone: inTel.value.trim() || null, p_email: inEmail.value.trim() || null,
-      });
-      btn.disabled = false;
-      msg.textContent = erro ? (erro.message || "Não foi possível guardar.") : "Guardado.";
-      msg.className = `msg ${erro ? "erro" : "ok"}`;
-    });
-    c.append(form);
+    const sel = lista.find((x) => x.modalidade === mod) ?? null;
+    grelha.append(cartaoSelecionador(mod, sel, sel?.foto_path ? urls.get(sel.foto_path) : null, secao));
   }
-  return c;
+  secao.replaceChildren(titulo, el("p", "Assinam as convocatórias da respetiva modalidade.", "plantel-subtitulo"), grelha);
+}
+
+function cartaoSelecionador(mod, s, fotoUrl, secao) {
+  const cartao = el("article", null, "treinador-ficha");
+  const cab = el("div", null, "selecionador-cab");
+  if (fotoUrl) {
+    const img = el("img", null, "selecionador-foto");
+    img.src = fotoUrl;
+    img.alt = s?.nome ?? "";
+    cab.append(img);
+  } else {
+    cab.append(el("div", (s?.nome ?? "?").trim().charAt(0).toUpperCase(), "selecionador-foto sem-foto"));
+  }
+  const nomes = el("div");
+  nomes.append(el("h4", s?.nome ?? "Por definir"), el("span", `Selecionador de ${NOME_MODALIDADE[mod]}`, "plantel-subtitulo"));
+  cab.append(nomes);
+  cartao.append(cab);
+  const dl = el("dl", null, "treinador-dados");
+  const linha = (rotulo, valor, endereco, largo = false) => {
+    const dt = el("dt", rotulo);
+    const dd = el("dd");
+    if (valor && endereco) {
+      const a = el("a", valor);
+      a.href = endereco;
+      dd.append(a);
+    } else {
+      dd.textContent = valor || "—";
+    }
+    if (largo) {
+      dt.classList.add("largo");
+      dd.classList.add("largo");
+    }
+    dl.append(dt, dd);
+  };
+  linha("Email", s?.email, s?.email ? `mailto:${s.email}` : null, true);
+  linha("Telefone", s?.telefone, s?.telefone ? `tel:${s.telefone.replace(/\s+/g, "")}` : null);
+  linha("Grau de treinador", s?.grau ? String(s.grau) : null);
+  linha("Nº de filiado", s?.numero_filiado);
+  linha("Nº de cédula de treinador", s?.numero_cedula);
+  cartao.append(dl);
+  const editar = el("button", s ? "Editar dados" : "Definir selecionador", "secundario");
+  editar.type = "button";
+  editar.addEventListener("click", () => abrirFichaSelecionador(mod, s, secao));
+  cartao.append(editar);
+  return cartao;
+}
+
+function abrirFichaSelecionador(mod, s, secao) {
+  $("ficha-nome").textContent = s?.nome ?? "Novo selecionador";
+  $("ficha-clube").textContent = `Selecionador territorial · ${NOME_MODALIDADE[mod]}`;
+  const form = el("form", null, "form-tri");
+  const entrada = (tipo, valor) => {
+    const i = el("input");
+    i.type = tipo;
+    i.value = valor ?? "";
+    return i;
+  };
+  const inNome = entrada("text", s?.nome);
+  inNome.required = true;
+  inNome.maxLength = 120;
+  const inEmail = entrada("email", s?.email);
+  const inTelefone = entrada("tel", s?.telefone);
+  const selGrau = el("select");
+  selGrau.setAttribute("aria-label", "Grau de treinador");
+  selGrau.append(opcao("", "Grau por indicar"), opcao("1", "Grau 1"), opcao("2", "Grau 2"), opcao("3", "Grau 3"));
+  selGrau.value = s?.grau ? String(s.grau) : "";
+  const inFiliado = entrada("text", s?.numero_filiado);
+  const inCedula = entrada("text", s?.numero_cedula);
+  const inFoto = el("input");
+  inFoto.type = "file";
+  inFoto.accept = "image/*";
+  const msg = el("div", null, "msg");
+  const guardar = el("button", "Guardar selecionador");
+  guardar.type = "submit";
+  const cancelar = el("button", "Cancelar", "secundario");
+  cancelar.type = "button";
+  cancelar.addEventListener("click", () => $("ficha").close());
+  form.append(
+    campo("Nome completo", inNome),
+    campo("Email", inEmail),
+    campo("Telefone", inTelefone),
+    campo("Grau de treinador", selGrau),
+    campo("Nº de filiado", inFiliado),
+    campo("Nº de cédula de treinador", inCedula),
+    campo(s?.foto_path ? "Foto (escolhe outra para a trocar)" : "Foto", inFoto),
+    msg,
+    guardar,
+    cancelar,
+  );
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const nome = inNome.value.trim();
+    if (!nome) {
+      msg.textContent = "Escreva o nome completo do selecionador.";
+      msg.classList.add("erro");
+      return;
+    }
+    guardar.disabled = true;
+    let foto = null;
+    const ficheiro = inFoto.files[0];
+    if (ficheiro) {
+      const ext = (ficheiro.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+      const caminho = `selecionadores/${mod}-${Date.now()}.${ext}`;
+      const { error: eFoto } = await sb.storage.from("fotos").upload(caminho, ficheiro, { contentType: ficheiro.type || "image/jpeg" });
+      if (eFoto) {
+        guardar.disabled = false;
+        msg.textContent = "Não foi possível enviar a foto.";
+        msg.classList.add("erro");
+        return;
+      }
+      foto = caminho;
+    }
+    const { error } = await sb.rpc("guardar_selecionador", {
+      p_modalidade: mod,
+      p_nome: nome,
+      p_telefone: inTelefone.value.trim() || null,
+      p_email: inEmail.value.trim() || null,
+      p_grau: selGrau.value ? Number(selGrau.value) : null,
+      p_numero_filiado: inFiliado.value.trim() || null,
+      p_numero_cedula: inCedula.value.trim() || null,
+      p_foto_path: foto,
+    });
+    guardar.disabled = false;
+    if (error) {
+      msg.textContent = error.message || "Não foi possível guardar o selecionador.";
+      msg.classList.add("erro");
+      return;
+    }
+    $("ficha").close();
+    await preencherSelecionadores(secao);
+  });
+  $("ficha-corpo").replaceChildren(form);
+  $("ficha").showModal();
 }
 
 // Lista de encontros com o botão do documento (aba Convocatórias, só o selecionador).
@@ -5639,10 +5758,7 @@ async function renderVisaoClubes() {
   lista.append(titulo, layout);
   // Selecionadores territoriais (assinam as convocatórias), por baixo dos clubes.
   const sel = await cartaoSelecionadores();
-  if (layout.isConnected) {
-    sel.style.marginTop = "16px";
-    lista.append(sel);
-  }
+  if (layout.isConnected) lista.append(sel);
 }
 
 // Morada do clube: o selecionador escreve-a e o sistema localiza-a no mapa (OpenStreetMap).
