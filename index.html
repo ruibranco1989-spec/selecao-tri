@@ -738,7 +738,71 @@ img.menu-icone { object-fit: contain; }
 .form-encontro .msg, .form-encontro button { grid-column: 1 / -1; }
 .form-encontro button, .form-convocar button { justify-self: start; width: auto; margin-top: 12px; }
 @media (min-width: 700px) {
-  .form-encontro { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr); }
+  .form-encontro { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); }
+  .form-detalhes-encontro { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .form-detalhes-encontro .largo { grid-column: span 2; }
+}
+.form-detalhes-encontro textarea { width: 100%; min-height: 64px; resize: vertical; }
+.barra-documento { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; align-items: center; }
+.form-selecionador { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 14px; margin-bottom: 10px; }
+.form-selecionador > * { min-width: 0; }
+.form-selecionador button { justify-self: start; width: auto; margin-top: 12px; }
+@media (min-width: 800px) {
+  .form-selecionador { grid-template-columns: 110px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) auto; align-items: end; }
+  .form-selecionador button { margin-top: 0; }
+}
+.form-selecionador .modalidade-sel { font-weight: 600; padding-bottom: 10px; }
+
+/* Documento de convocatória: folha A4 no ecrã, impressa sem o resto da aplicação */
+.cv-doc { background: #fff; color: #1d2330; max-width: 210mm; margin: 0 auto; padding: 14mm 15mm 12mm;
+  box-shadow: 0 2px 14px rgba(16,26,38,.12); font-family: "Helvetica Neue", Arial, sans-serif; font-size: 10.5pt; line-height: 1.4; }
+.cv-doc * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.cv-topo { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; border-bottom: 3px solid #0b4f8a; padding-bottom: 8px; }
+.cv-topo img { width: 62px; height: 62px; object-fit: contain; }
+.cv-topo .cv-tit { text-align: center; }
+.cv-topo .cv-tit strong { display: block; font-size: 21pt; letter-spacing: 2px; color: #0b4f8a; text-transform: uppercase; line-height: 1.1; }
+.cv-topo .cv-tit span { font-size: 10.5pt; color: #444; }
+.cv-ref { display: flex; justify-content: space-between; gap: 12px; font-size: 9.5pt; color: #555; margin: 8px 0 12px; }
+.cv-para { border-collapse: collapse; margin: 0 0 6px; }
+.cv-doc table { border: 0; border-radius: 0; overflow: visible; border-collapse: collapse; font-size: inherit; }
+.cv-doc table th, .cv-doc table td { letter-spacing: normal; text-transform: none; border-radius: 0; vertical-align: top; }
+.cv-doc .cv-para { width: auto; }
+.cv-doc .cv-para td { border: 0; padding: 2px 14px 2px 0; }
+.cv-doc .cv-tabela { font-size: 10pt; }
+.cv-doc .cv-tabela tr:last-child td { border-bottom: 1px solid #d5dce5; }
+.cv-para td { padding: 2px 10px 2px 0; vertical-align: top; }
+.cv-para td:first-child { font-weight: 700; white-space: nowrap; }
+.cv-doc p { margin: 8px 0; }
+.cv-caixa { border: 1px solid #0b4f8a; border-radius: 6px; padding: 8px 12px; margin: 12px 0; background: #f3f7fb; break-inside: avoid; }
+.cv-caixa h3, .cv-doc h3.cv-sec { margin: 0 0 6px; font-size: 10.5pt; color: #0b4f8a; text-transform: uppercase; letter-spacing: .5px; }
+.cv-doc h3.cv-sec { margin: 14px 0 4px; break-after: avoid; }
+.cv-grelha { display: grid; grid-template-columns: 120px 1fr; gap: 3px 10px; }
+.cv-grelha b { color: #333; }
+.cv-grelha span { white-space: pre-line; }
+.cv-tabela { width: 100%; border-collapse: collapse; margin: 4px 0; font-size: 10pt; }
+.cv-doc .cv-tabela th { background: #0b4f8a; color: #fff; text-align: left; padding: 4px 8px; font-size: 9.5pt; font-weight: 600; }
+.cv-doc .cv-tabela td { border-bottom: 1px solid #d5dce5; padding: 4px 8px; }
+.cv-tabela tr { break-inside: avoid; }
+.cv-doc .cv-tabela tbody tr:nth-child(even) td { background: #f7f9fb; }
+.cv-tabela .cv-num { width: 24px; color: #666; }
+.cv-doc ul { margin: 4px 0; padding-left: 18px; }
+.cv-fecho { break-inside: avoid; }
+.cv-assin { display: flex; justify-content: flex-end; margin-top: 10px; }
+.cv-assin > div { text-align: center; min-width: 240px; border-top: 1px solid #333; margin-top: 46px; padding-top: 4px; }
+.cv-assin small { display: block; color: #555; font-size: 9pt; }
+.cv-falta { color: #a33; }
+.cv-rodape { margin-top: 18px; text-align: center; font-size: 8pt; color: #888; border-top: 1px solid #ddd; padding-top: 3px; }
+@media (max-width: 640px) {
+  .cv-doc { padding: 16px; font-size: 10pt; }
+  .cv-grelha { grid-template-columns: 1fr; }
+  .cv-ref { flex-direction: column; gap: 2px; }
+}
+@media print {
+  #convocatoria-doc, #convocatoria-doc * { visibility: visible !important; }
+  body:has(#convocatoria-doc) *:not(:has(#convocatoria-doc)):not(#convocatoria-doc):not(#convocatoria-doc *) { display: none !important; }
+  body:has(#convocatoria-doc) :has(#convocatoria-doc) { margin: 0 !important; padding: 0 !important; border: 0 !important;
+    box-shadow: none !important; max-width: none !important; width: auto !important; background: #fff !important; display: block !important; }
+  #convocatoria-doc { box-shadow: none; max-width: none; margin: 0; padding: 0 3mm; }
 }
 .form-convocar { display: grid; gap: 0; }
 .convocar-lista {
@@ -3011,7 +3075,7 @@ function botaoEncontros(texto, acao, classe = "secundario") {
 }
 
 function cartaoNovoEncontro() {
-  const c = cartao(el("strong", "Novo encontro"));
+  const c = cartao(el("strong", "Novo encontro, prova ou estágio"));
   const form = el("form", null, "form-encontro");
   const inNome = el("input");
   inNome.type = "text";
@@ -3023,10 +3087,11 @@ function cartaoNovoEncontro() {
   const inLocal = el("input");
   inLocal.type = "text";
   inLocal.maxLength = 120;
+  const inTipo = seletorTipoEncontro("Encontro");
   const msg = el("div", null, "msg");
-  const btn = el("button", "Criar encontro");
+  const btn = el("button", "Criar");
   btn.type = "submit";
-  form.append(campo("Nome", inNome), campo("Data", inData), campo("Local (opcional)", inLocal), msg, btn);
+  form.append(campo("Nome", inNome), campo("Tipo", inTipo), campo("Data", inData), campo("Local (opcional)", inLocal), msg, btn);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     btn.disabled = true;
@@ -3034,6 +3099,7 @@ function cartaoNovoEncontro() {
       p_nome: inNome.value.trim(),
       p_data: inData.value,
       p_local: inLocal.value.trim() || null,
+      p_tipo: inTipo.value,
     });
     btn.disabled = false;
     if (error) {
@@ -3049,7 +3115,7 @@ function cartaoNovoEncontro() {
 }
 
 function cartaoEncontro(e) {
-  const c = cartao(el("strong", e.nome), el("p", `${dataSimples(e.data)}${e.local ? " · " + e.local : ""}`, "sub"));
+  const c = cartao(el("strong", e.nome), el("p", linhaEncontro(e), "sub"));
   c.append(botaoEncontros("Abrir", () => abrirEncontro(e)));
   return c;
 }
@@ -3058,7 +3124,7 @@ async function carregarEncontros() {
   encontroAberto = null;
   const ecra = $("ecra-encontros");
   ecra.replaceChildren(el("h2", "Encontros"), el("p", "A carregar…", "vazio"));
-  const { data, error } = await sb.from("encontros").select("id, nome, data, local").order("data", { ascending: false });
+  const { data, error } = await sb.from("encontros").select("*").order("data", { ascending: false });
   if (error) {
     ecra.replaceChildren(el("h2", "Encontros"), el("p", "Não foi possível carregar os encontros.", "vazio"));
     return;
@@ -3079,9 +3145,13 @@ async function abrirEncontro(e) {
 async function mostrarDetalheEncontro(e) {
   const ecra = $("ecra-encontros");
   ecra.replaceChildren(el("p", "A carregar…", "vazio"));
+  // Relê o encontro: os detalhes podem ter mudado desde a lista.
+  const { data: fresco } = await sb.from("encontros").select("*").eq("id", e.id).maybeSingle();
+  if (fresco) e = fresco;
+  encontroAberto = e;
   const { data, error } = await sb
     .from("convocatorias")
-    .select("id, ginasta_id, ginastas(nome, clube), fichas_encontro(snapshot)")
+    .select("id, ginasta_id, ginastas(nome, clube, inscricoes(modalidade, escalao)), fichas_encontro(snapshot)")
     .eq("encontro_id", e.id);
   if (error) {
     ecra.replaceChildren(botaoEncontros("← Encontros", () => carregarEncontros()), el("p", "Não foi possível carregar os convocados.", "vazio"));
@@ -3091,20 +3161,456 @@ async function mostrarDetalheEncontro(e) {
   const partes = [
     botaoEncontros("← Encontros", () => carregarEncontros()),
     el("h2", e.nome),
-    el("p", `${dataSimples(e.data)}${e.local ? " · " + e.local : ""}`, "sub"),
+    el("p", linhaEncontro(e), "sub"),
   ];
-  if (ehAdmin()) partes.push(await secaoConvocar(e, convocados));
-  const estado = await estadoFichas(convocados.map((c) => ({ id: c.id, ginasta_id: c.ginasta_id, snap: (Array.isArray(c.fichas_encontro) ? c.fichas_encontro[0] : c.fichas_encontro)?.snapshot ?? {} })));
-  partes.push(tabelaConvocadosEncontro(e, convocados, estado));
+  if (ehAdmin()) {
+    const barra = el("div", null, "barra-documento nao-imprimir");
+    barra.append(botaoEncontros("Documento da convocatória", () => abrirDocumentoConvocatoria(e, () => mostrarDetalheEncontro(e)), "principal"));
+    partes.push(barra, cartaoDetalhesEncontro(e), await secaoConvocar(e, convocados), await secaoTreinadoresEncontro(e));
+  }
+  if (temFichaTreino(e)) {
+    const estado = await estadoFichas(convocados.map((c) => ({ id: c.id, ginasta_id: c.ginasta_id, snap: (Array.isArray(c.fichas_encontro) ? c.fichas_encontro[0] : c.fichas_encontro)?.snapshot ?? {} })));
+    partes.push(tabelaConvocadosEncontro(e, convocados, estado));
+  } else {
+    partes.push(tabelaConvocadosSimples(e, convocados));
+  }
   ecra.replaceChildren(...partes);
 }
 
+// ---------- Tipo, detalhes e documento da convocatória ----------
+const TIPOS_ENCONTRO = ["Encontro", "Prova", "Estágio", "Outro"];
+const NOME_MODALIDADE = { TRI: "Trampolim", DMT: "Duplo Mini-Trampolim" };
+const temFichaTreino = (e) => (e?.tipo ?? "Encontro") === "Encontro";
+const numeroConvocatoria = (e) => (e?.numero && e?.epoca ? `${String(e.numero).padStart(2, "0")}/${e.epoca}` : null);
+const linhaEncontro = (e) => [
+  e.tipo ?? "Encontro",
+  numeroConvocatoria(e) ? `n.º ${numeroConvocatoria(e)}` : null,
+  dataSimples(e.data),
+  e.local,
+].filter(Boolean).join(" · ");
+const ROMANOS = ["", "I", "II", "III", "IV", "V"];
+const textoGrau = (g) => (g ? `Grau ${ROMANOS[g] ?? g}` : "—");
+const dataPorExtenso = (d, diaSemana = false) => {
+  if (!d) return "—";
+  const dt = new Date(`${d}T12:00:00`);
+  return dt.toLocaleDateString("pt-PT", { ...(diaSemana ? { weekday: "long" } : {}), day: "numeric", month: "long", year: "numeric" });
+};
+const horaCurta = (h) => (h ? h.slice(0, 5).replace(":", "h") : null);
+const escalaoNaModalidade = (g, mod) => (g?.inscricoes ?? []).find((i) => i.modalidade === mod)?.escalao ?? "—";
+const listaComE = (xs) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} e ${xs[xs.length - 1]}`);
+
+function seletorTipoEncontro(valor) {
+  const sel = el("select");
+  for (const t of TIPOS_ENCONTRO) sel.append(opcao(t, t));
+  sel.value = valor ?? "Encontro";
+  return sel;
+}
+
+// Detalhes que saem no documento: tipo, data, local, concentração, horário, material, prazo e notas.
+function cartaoDetalhesEncontro(e) {
+  const det = el("details", null, "card");
+  det.style.marginBottom = "12px";
+  det.open = !e.horario && !e.hora_concentracao;
+  det.append(el("summary", "Detalhes para a convocatória"));
+  const form = el("form", null, "form-encontro form-detalhes-encontro");
+  const entrada = (tipo, valor, max) => {
+    const i = el("input");
+    i.type = tipo;
+    if (max) i.maxLength = max;
+    i.value = valor ?? "";
+    return i;
+  };
+  const texto = (valor) => {
+    const t = el("textarea");
+    t.rows = 2;
+    t.maxLength = 600;
+    t.value = valor ?? "";
+    return t;
+  };
+  const inNome = entrada("text", e.nome, 120);
+  inNome.required = true;
+  const inTipo = seletorTipoEncontro(e.tipo);
+  const inData = entrada("date", e.data);
+  inData.required = true;
+  const inLocal = entrada("text", e.local, 120);
+  const inConc = entrada("time", e.hora_concentracao ? e.hora_concentracao.slice(0, 5) : "");
+  const inHorario = entrada("text", e.horario, 120);
+  inHorario.placeholder = "ex.: 10h00 – 13h00 · 14h30 – 17h30";
+  const inPrazo = entrada("date", e.prazo_confirmacao);
+  const inMaterial = texto(e.material);
+  inMaterial.placeholder = "ex.: fato de treino do clube, equipamento de competição, água e almoço";
+  const inNotas = texto(e.notas);
+  inNotas.placeholder = "Uma informação por linha; cada linha sai como um ponto em «Informações».";
+  const largo = (r, x) => { const c = campo(r, x); c.classList.add("largo"); return c; };
+  const msg = el("div", null, "msg");
+  const btn = el("button", "Guardar detalhes");
+  btn.type = "submit";
+  form.append(
+    largo("Nome", inNome), campo("Tipo", inTipo), campo("Data", inData),
+    largo("Local", inLocal), campo("Hora de concentração", inConc), campo("Confirmar presença até", inPrazo),
+    largo("Horário", inHorario), largo("Material a trazer", inMaterial), largo("Notas", inNotas),
+    msg, btn,
+  );
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (e.tipo !== inTipo.value && temFichaTreino(e) !== temFichaTreino({ tipo: inTipo.value })) {
+      if (!window.confirm("Mudar o tipo altera as fichas de treino: só os encontros têm séries, ligações e progressões. Os convocados que já existem mantêm-se. Continuar?")) return;
+    }
+    btn.disabled = true;
+    const { error } = await sb.rpc("atualizar_encontro", {
+      p_id: e.id,
+      p_nome: inNome.value.trim(),
+      p_data: inData.value,
+      p_local: inLocal.value.trim() || null,
+      p_tipo: inTipo.value,
+      p_hora_concentracao: inConc.value || null,
+      p_horario: inHorario.value.trim() || null,
+      p_material: inMaterial.value.trim() || null,
+      p_prazo_confirmacao: inPrazo.value || null,
+      p_notas: inNotas.value.trim() || null,
+    });
+    btn.disabled = false;
+    if (error) {
+      msg.textContent = error.message || "Não foi possível guardar os detalhes.";
+      msg.className = "msg erro";
+      return;
+    }
+    await mostrarDetalheEncontro(e);
+    avisoEncontros("Detalhes guardados.");
+  });
+  det.append(form);
+  return det;
+}
+
+// Treinadores convocados: o selecionador escolhe da lista de treinadores de todos os clubes.
+async function secaoTreinadoresEncontro(e) {
+  const seccao = cartao(el("strong", "Treinadores convocados"));
+  const [{ data: treinadores, error }, { data: escolhidos, error: erro2 }] = await Promise.all([
+    sb.from("treinadores").select("id, nome_completo, grau, clube"),
+    sb.from("encontro_treinadores").select("treinador_id").eq("encontro_id", e.id),
+  ]);
+  if (error || erro2) {
+    seccao.append(el("p", "Não foi possível carregar os treinadores.", "vazio"));
+    return seccao;
+  }
+  const lista = [...(treinadores ?? [])].sort((a, b) => (a.clube ?? "").localeCompare(b.clube ?? "", "pt") || (a.nome_completo ?? "").localeCompare(b.nome_completo ?? "", "pt"));
+  if (!lista.length) {
+    seccao.append(el("p", "Ainda não há treinadores registados. Os clubes registam-nos na página do clube.", "vazio"));
+    return seccao;
+  }
+  const marcados = new Set((escolhidos ?? []).map((x) => x.treinador_id));
+  const form = el("form", null, "form-convocar");
+  const caixas = el("div", null, "convocar-lista");
+  const chks = [];
+  for (const t of lista) {
+    const chk = el("input");
+    chk.type = "checkbox";
+    chk.value = String(t.id);
+    chk.checked = marcados.has(t.id);
+    const linha = el("label", null, "convocar-linha");
+    linha.append(chk, ` ${t.nome_completo} · ${textoGrau(t.grau)} · ${t.clube}`);
+    caixas.append(linha);
+    chks.push(chk);
+  }
+  const msg = el("div", null, "msg");
+  const btn = el("button", "Guardar treinadores");
+  btn.type = "submit";
+  form.append(caixas, msg, btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    btn.disabled = true;
+    const ids = chks.filter((c) => c.checked).map((c) => Number(c.value));
+    const { error: erro } = await sb.rpc("definir_treinadores_encontro", { p_encontro_id: e.id, p_treinador_ids: ids });
+    btn.disabled = false;
+    msg.textContent = erro ? (erro.message || "Não foi possível guardar.") : (ids.length === 1 ? "1 treinador convocado." : `${ids.length} treinadores convocados.`);
+    msg.className = `msg ${erro ? "erro" : "ok"}`;
+  });
+  seccao.append(form);
+  return seccao;
+}
+
+// Provas e outros: só a lista de convocados (sem ficha de treino).
+function tabelaConvocadosSimples(e, convocados) {
+  const seccao = cartao(el("strong", `Convocados (${convocados.length})`));
+  if (!convocados.length) {
+    seccao.append(el("p", "Ainda não há ginastas convocados.", "vazio"));
+    return seccao;
+  }
+  const t = el("table", null, "tabela-ginastas");
+  const cab = el("tr");
+  for (const c of ["Ginasta", "Clube", "Escalão", ""]) cab.append(el("th", c));
+  t.append(el("thead"), el("tbody"));
+  t.querySelector("thead").append(cab);
+  const ordenados = [...convocados].sort((a, b) => (a.ginastas?.clube ?? "").localeCompare(b.ginastas?.clube ?? "", "pt") || (a.ginastas?.nome ?? "").localeCompare(b.ginastas?.nome ?? "", "pt"));
+  for (const c of ordenados) {
+    const linha = el("tr");
+    const tdClube = el("td", c.ginastas?.clube ?? "—");
+    tdClube.title = nomeClube(c.ginastas?.clube) ?? "";
+    linha.append(el("td", c.ginastas?.nome ?? "—"), tdClube, el("td", escalaoNaModalidade(c.ginastas, e.modalidade ?? "TRI")));
+    const acoes = el("td", null, "acoes-ficha acoes-convocado");
+    if (ehAdmin()) {
+      acoes.append(botaoEncontros("Retirar", async () => {
+        const { error } = await sb.rpc("retirar_convocatoria", { p_id: c.id });
+        if (error) {
+          avisoEncontros(error.message || "Não foi possível retirar a convocatória.", true);
+          return;
+        }
+        await mostrarDetalheEncontro(e);
+        avisoEncontros("Convocatória retirada.");
+      }));
+    }
+    linha.append(acoes);
+    t.querySelector("tbody").append(linha);
+  }
+  const wrap = el("div");
+  wrap.style.overflowX = "auto";
+  wrap.append(t);
+  seccao.append(wrap);
+  return seccao;
+}
+
+// Selecionadores territoriais (1 de Trampolim e 1 de DMT): assinam as convocatórias da modalidade.
+async function cartaoSelecionadores() {
+  const c = cartao(el("strong", "Selecionadores territoriais"), el("p", "Assinam as convocatórias da respetiva modalidade.", "sub"));
+  const { data, error } = await sb.from("selecionadores").select("modalidade, nome, telefone, email");
+  if (error) {
+    c.append(el("p", "Não foi possível carregar os selecionadores.", "vazio"));
+    return c;
+  }
+  for (const mod of ["TRI", "DMT"]) {
+    const atual = (data ?? []).find((x) => x.modalidade === mod) ?? {};
+    const form = el("form", null, "form-selecionador");
+    const entrada = (tipo, valor, max) => {
+      const i = el("input");
+      i.type = tipo;
+      i.maxLength = max;
+      i.value = valor ?? "";
+      return i;
+    };
+    const inNome = entrada("text", atual.nome, 120);
+    const inTel = entrada("tel", atual.telefone, 30);
+    const inEmail = entrada("email", atual.email, 120);
+    const btn = el("button", "Guardar", "secundario");
+    btn.type = "submit";
+    const msg = el("div", null, "msg");
+    msg.style.gridColumn = "1 / -1";
+    form.append(el("div", NOME_MODALIDADE[mod], "modalidade-sel"), campo("Nome", inNome), campo("Telefone", inTel), campo("E-mail", inEmail), btn, msg);
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      btn.disabled = true;
+      const { error: erro } = await sb.rpc("guardar_selecionador", {
+        p_modalidade: mod, p_nome: inNome.value.trim(), p_telefone: inTel.value.trim() || null, p_email: inEmail.value.trim() || null,
+      });
+      btn.disabled = false;
+      msg.textContent = erro ? (erro.message || "Não foi possível guardar.") : "Guardado.";
+      msg.className = `msg ${erro ? "erro" : "ok"}`;
+    });
+    c.append(form);
+  }
+  return c;
+}
+
+// Lista de encontros com o botão do documento (aba Convocatórias, só o selecionador).
+async function cartaoDocumentosConvocatoria() {
+  const c = cartao(el("strong", "Documentos de convocatória"), el("p", "Para enviar aos clubes e treinadores: abre o documento e imprime ou guarda em PDF.", "sub"));
+  const { data, error } = await sb.from("encontros").select("*").order("data", { ascending: false });
+  if (error) {
+    c.append(el("p", "Não foi possível carregar os encontros.", "vazio"));
+    return c;
+  }
+  if (!(data ?? []).length) {
+    c.append(el("p", "Ainda não há encontros nem provas. Cria-os na aba Encontros.", "vazio"));
+    return c;
+  }
+  const t = el("table", null, "tabela-ginastas");
+  const cab = el("tr");
+  for (const h of ["N.º", "Tipo", "Nome", "Data", ""]) cab.append(el("th", h));
+  t.append(el("thead"), el("tbody"));
+  t.querySelector("thead").append(cab);
+  for (const e of data) {
+    const linha = el("tr");
+    const acoes = el("td", null, "acoes-ficha");
+    acoes.append(
+      botaoEncontros("Documento", () => abrirDocumentoConvocatoria(e, () => carregarConvocatorias()), "principal"), " ",
+      botaoEncontros("Editar", () => { mostrarVista("encontros"); abrirEncontro(e); }),
+    );
+    linha.append(el("td", numeroConvocatoria(e) ?? "—"), el("td", e.tipo ?? "Encontro"), el("td", e.nome), el("td", dataSimples(e.data)), acoes);
+    t.querySelector("tbody").append(linha);
+  }
+  const wrap = el("div");
+  wrap.style.overflowX = "auto";
+  wrap.append(t);
+  c.append(wrap);
+  return c;
+}
+
+async function abrirDocumentoConvocatoria(e, voltar) {
+  const ecra = $("ecra-encontros");
+  ecra.replaceChildren(el("p", "A preparar o documento…", "vazio"));
+  const [{ data: enc }, { data: convs, error: erroC }, { data: treinos, error: erroT }, { data: selecs }] = await Promise.all([
+    sb.from("encontros").select("*").eq("id", e.id).maybeSingle(),
+    sb.from("convocatorias").select("id, ginastas(nome, clube, numero_filiado, data_nascimento, inscricoes(modalidade, escalao))").eq("encontro_id", e.id),
+    sb.from("encontro_treinadores").select("treinadores(nome_completo, grau, clube)").eq("encontro_id", e.id),
+    sb.from("selecionadores").select("modalidade, nome, telefone, email"),
+  ]);
+  const topo = el("div", null, "barra-documento nao-imprimir");
+  topo.append(botaoEncontros("← Voltar", voltar));
+  if (!enc || erroC || erroT) {
+    ecra.replaceChildren(topo, el("p", "Não foi possível preparar o documento.", "vazio"));
+    return;
+  }
+  const sel = (selecs ?? []).find((x) => x.modalidade === (enc.modalidade ?? "TRI"));
+  const ginastas = (convs ?? []).map((c) => c.ginastas).filter(Boolean)
+    .sort((a, b) => (a.clube ?? "").localeCompare(b.clube ?? "", "pt") || (a.nome ?? "").localeCompare(b.nome ?? "", "pt"));
+  const treinadores = (treinos ?? []).map((x) => x.treinadores).filter(Boolean)
+    .sort((a, b) => (a.clube ?? "").localeCompare(b.clube ?? "", "pt") || (a.nome_completo ?? "").localeCompare(b.nome_completo ?? "", "pt"));
+  const doc = documentoConvocatoria(enc, ginastas, treinadores, sel);
+
+  const imprimir = botaoEncontros("Imprimir / guardar PDF", () => {
+    const titulo = document.title;
+    document.title = `Convocatoria ${numeroConvocatoria(enc) ?? ""} ${enc.nome}`.replace(/[\/:*?"<>|]+/g, "-").trim();
+    window.addEventListener("afterprint", () => { document.title = titulo; }, { once: true });
+    window.print();
+  }, "principal");
+  topo.append(imprimir);
+  const avisos = [];
+  if (!sel) avisos.push("Falta definir o selecionador desta modalidade (aba Convocatórias).");
+  if (!ginastas.length) avisos.push("Ainda não há ginastas convocados.");
+  if (!enc.hora_concentracao && !enc.horario) avisos.push("Faltam a hora de concentração e o horário (Detalhes para a convocatória).");
+  const partes = [topo];
+  for (const a of avisos) partes.push(el("div", a, "msg erro nao-imprimir"));
+  partes.push(doc);
+  ecra.replaceChildren(...partes);
+  window.scrollTo(0, 0);
+}
+
+function documentoConvocatoria(enc, ginastas, treinadores, sel) {
+  const mod = enc.modalidade ?? "TRI";
+  const nomeMod = NOME_MODALIDADE[mod] ?? mod;
+  const doc = el("article", null, "cv-doc");
+  doc.id = "convocatoria-doc";
+
+  const topo = el("div", null, "cv-topo");
+  const logo = el("img");
+  const logoAssoc = document.querySelector(".logo-agdl")?.src;
+  if (logoAssoc) logo.src = logoAssoc;
+  logo.alt = "AGDL";
+  const tit = el("div", null, "cv-tit");
+  tit.append(el("strong", "Convocatória"), el("span", `Seleção Territorial de ${nomeMod} · Época ${enc.epoca ?? ""}/${enc.epoca ? enc.epoca + 1 : ""}`));
+  topo.append(logo, tit, el("div"));
+  doc.append(topo);
+
+  const ref = el("div", null, "cv-ref");
+  const hoje = new Date();
+  const hojeIso = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`;
+  ref.append(el("span", numeroConvocatoria(enc) ? `Convocatória n.º ${numeroConvocatoria(enc)}` : "Convocatória"), el("span", `Leiria, ${dataPorExtenso(hojeIso)}`));
+  doc.append(ref);
+
+  const clubesDoc = [...new Set([...ginastas.map((g) => g.clube), ...treinadores.map((t) => t.clube)].filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, "pt"));
+  const para = el("table", null, "cv-para");
+  const linhaPara = (r, v, forte = false) => {
+    const tr = el("tr");
+    const td = el("td");
+    if (forte) td.append(el("strong", v)); else td.textContent = v;
+    tr.append(el("td", r), td);
+    para.append(tr);
+  };
+  linhaPara("Para:", `${clubesDoc.length ? `${clubesDoc.length === 1 ? "Clube" : "Clubes"} ${listaComE(clubesDoc)}` : "Clubes"} · Treinadores convocados`);
+  linhaPara("Tipo:", enc.tipo === "Encontro" || !enc.tipo ? "Encontro de seleção" : enc.tipo);
+  linhaPara("Assunto:", `Convocatória — ${enc.nome}`, true);
+  doc.append(para);
+
+  doc.append(el("p", "Exmos. Senhores,"));
+  const intro = el("p");
+  intro.append(
+    `A Associação de Ginástica do Distrito de Leiria vem por este meio convocar os ginastas${treinadores.length ? " e treinadores" : ""} abaixo indicados para `,
+    el("strong", enc.nome),
+    `, da Seleção Territorial de ${nomeMod}, nas condições que se seguem.`,
+  );
+  doc.append(intro);
+
+  const caixa = el("div", null, "cv-caixa");
+  caixa.append(el("h3", enc.tipo ?? "Encontro"));
+  const grelha = el("div", null, "cv-grelha");
+  const linhaG = (r, v) => { if (v) grelha.append(el("b", r), el("span", v)); };
+  linhaG("Data", dataPorExtenso(enc.data, true));
+  linhaG("Local", enc.local);
+  linhaG("Concentração", horaCurta(enc.hora_concentracao));
+  linhaG("Horário", enc.horario);
+  linhaG("Material", enc.material);
+  caixa.append(grelha);
+  doc.append(caixa);
+
+  doc.append(el("h3", "Ginastas convocados", "cv-sec"));
+  if (ginastas.length) {
+    const t = el("table", null, "cv-tabela");
+    const cab = el("tr");
+    for (const h of ["#", "Ginasta", "Clube", "Escalão", "N.º FGP", "Data de nasc."]) cab.append(el("th", h));
+    t.append(el("thead"), el("tbody"));
+    t.querySelector("thead").append(cab);
+    ginastas.forEach((g, i) => {
+      const tr = el("tr");
+      tr.append(el("td", String(i + 1), "cv-num"), el("td", g.nome ?? "—"), el("td", g.clube ?? "—"),
+        el("td", escalaoNaModalidade(g, mod)), el("td", g.numero_filiado || "—"), el("td", g.data_nascimento ? dataSimples(g.data_nascimento) : "—"));
+      t.querySelector("tbody").append(tr);
+    });
+    doc.append(t);
+  } else {
+    doc.append(el("p", "(sem ginastas convocados)", "cv-falta"));
+  }
+
+  if (treinadores.length) {
+    doc.append(el("h3", "Treinadores convocados", "cv-sec"));
+    const t = el("table", null, "cv-tabela");
+    const cab = el("tr");
+    for (const h of ["#", "Treinador", "Grau", "Clube"]) cab.append(el("th", h));
+    t.append(el("thead"), el("tbody"));
+    t.querySelector("thead").append(cab);
+    treinadores.forEach((x, i) => {
+      const tr = el("tr");
+      tr.append(el("td", String(i + 1), "cv-num"), el("td", x.nome_completo ?? "—"), el("td", textoGrau(x.grau)), el("td", x.clube ?? "—"));
+      t.querySelector("tbody").append(tr);
+    });
+    doc.append(t);
+  }
+
+  const fecho = el("div", null, "cv-fecho");
+  fecho.append(el("h3", "Informações", "cv-sec"));
+  const ul = el("ul");
+  if (enc.prazo_confirmacao) {
+    const li = el("li");
+    li.append("A presença deve ser confirmada pelos clubes até ", el("strong", dataPorExtenso(enc.prazo_confirmacao)), ", por resposta a este e-mail.");
+    ul.append(li);
+  }
+  if (temFichaTreino(enc)) ul.append(el("li", "Cada treinador deve preencher previamente a ficha de cada ginasta na aplicação (séries, ligações e progressões)."));
+  ul.append(el("li", "Qualquer impedimento deve ser comunicado com a maior antecedência possível, com indicação do motivo."));
+  for (const n of (enc.notas ?? "").split("\n").map((x) => x.trim()).filter(Boolean)) ul.append(el("li", n));
+  fecho.append(ul, el("p", "Com os melhores cumprimentos,"));
+  const assin = el("div", null, "cv-assin");
+  const bloco = el("div");
+  bloco.append(document.createTextNode(`O Selecionador Territorial de ${nomeMod}`), el("br"));
+  if (sel) {
+    bloco.append(el("strong", sel.nome));
+    const contactos = [sel.telefone, sel.email].filter(Boolean).join(" · ");
+    if (contactos) bloco.append(el("small", contactos));
+  } else {
+    bloco.append(el("strong", "(selecionador por definir)", "cv-falta"));
+  }
+  assin.append(bloco);
+  fecho.append(assin);
+  doc.append(fecho);
+  doc.append(el("div", "Associação de Ginástica do Distrito de Leiria · Seleção Territorial", "cv-rodape"));
+  return doc;
+}
+
 async function secaoConvocar(e, convocados) {
-  const seccao = cartao(el("strong", "Convocar ginastas de trampolim"));
+  const mod = e.modalidade ?? "TRI";
+  const seccao = cartao(el("strong", `Convocar ginastas (${NOME_MODALIDADE[mod] ?? mod})`));
   const { data: inscritos, error } = await sb
     .from("inscricoes")
     .select("ginasta_id, escalao, ginastas!inner(nome, clube)")
-    .eq("modalidade", "TRI");
+    .eq("modalidade", mod);
   if (error) {
     seccao.append(el("p", "Não foi possível carregar os ginastas de trampolim.", "vazio"));
     return seccao;
@@ -3257,19 +3763,22 @@ function tabelaConvocadosEncontro(e, convocados, estado = new Map()) {
 async function carregarConvocatorias() {
   const ecra = $("ecra-encontros");
   ecra.replaceChildren(el("h2", "Convocatórias"), el("p", "A carregar…", "vazio"));
-  const { data, error } = await sb
-    .from("convocatorias")
-    .select("id, ginasta_id, encontros(nome, data, local), ginastas(nome, clube), fichas_encontro(snapshot)");
+  const [{ data, error }, extra] = await Promise.all([
+    sb.from("convocatorias")
+      .select("id, ginasta_id, encontros(nome, data, local, tipo), ginastas(nome, clube), fichas_encontro(snapshot)"),
+    ehAdmin() ? Promise.all([cartaoDocumentosConvocatoria(), cartaoSelecionadores()]) : Promise.resolve([]),
+  ]);
   if (error) {
-    ecra.replaceChildren(el("h2", "Convocatórias"), el("p", "Não foi possível carregar as convocatórias.", "vazio"));
+    ecra.replaceChildren(el("h2", "Convocatórias"), ...extra, el("p", "Não foi possível carregar as convocatórias.", "vazio"));
     return;
   }
-  const lista = [...(data ?? [])].sort(
+  // Fichas de treino: só os encontros (as provas e os estágios não têm ficha).
+  const lista = [...(data ?? [])].filter((c) => temFichaTreino(c.encontros)).sort(
     (a, b) => (b.encontros?.data ?? "").localeCompare(a.encontros?.data ?? "")
       || (a.ginastas?.nome ?? "").localeCompare(b.ginastas?.nome ?? "", "pt"),
   );
   if (!lista.length) {
-    ecra.replaceChildren(el("h2", "Convocatórias"), el("p", "Ainda não há convocatórias.", "vazio"));
+    ecra.replaceChildren(el("h2", "Convocatórias"), ...extra, el("p", "Ainda não há fichas de treino de encontros.", "vazio"));
     return;
   }
   const t = el("table", null, "tabela-ginastas");
@@ -3310,7 +3819,8 @@ async function carregarConvocatorias() {
   const ajuda = el("p", ehAdmin()
     ? "«Preencher» abre o ecrã das progressões, séries, ligações, observações e marcas de cada ginasta."
     : "Carrega em «Preencher» para indicar as progressões de cada salto em aprendizagem, as séries, as ligações e as dificuldades encontradas. Tudo o que preencheres sai na ficha impressa.", "sub");
-  ecra.replaceChildren(el("h2", "Convocatórias"), ajuda, wrap);
+  const tituloFichas = cartao(el("strong", "Fichas de treino dos encontros"), ajuda, wrap);
+  ecra.replaceChildren(el("h2", "Convocatórias"), ...extra, tituloFichas);
 }
 
 // Ficha impressível: saltos em aprendizagem (B e C) da última avaliação, com espaço para as progressões,
