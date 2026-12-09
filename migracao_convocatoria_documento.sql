@@ -151,7 +151,7 @@ begin
 end;
 $$;
 
--- Convocar: verifica a inscrição na modalidade do encontro. Só os encontros (tipo «Encontro»)
+-- Convocar: verifica a inscrição na modalidade do encontro. Só os encontros e os estágios
 -- têm ficha de treino (séries, ligações, progressões); provas e outros só têm a lista de convocados.
 create or replace function convocar_ginastas(p_encontro_id bigint, p_ginasta_ids integer[])
 returns integer language plpgsql security definer set search_path = public as $$
@@ -180,7 +180,7 @@ begin
     returning id into nova;
 
     if nova is not null then
-      if enc.tipo = 'Encontro' then
+      if enc.tipo in ('Encontro', 'Estágio') then
         insert into fichas_encontro (convocatoria_id, snapshot)
         values (nova, montar_snapshot_ficha(g_id, p_encontro_id));
       end if;

@@ -3180,7 +3180,7 @@ async function mostrarDetalheEncontro(e) {
 // ---------- Tipo, detalhes e documento da convocatória ----------
 const TIPOS_ENCONTRO = ["Encontro", "Prova", "Estágio", "Outro"];
 const NOME_MODALIDADE = { TRI: "Trampolim", DMT: "Duplo Mini-Trampolim" };
-const temFichaTreino = (e) => (e?.tipo ?? "Encontro") === "Encontro";
+const temFichaTreino = (e) => ["Encontro", "Estágio"].includes(e?.tipo ?? "Encontro");
 const numeroConvocatoria = (e) => (e?.numero && e?.epoca ? `${String(e.numero).padStart(2, "0")}/${e.epoca}` : null);
 const linhaEncontro = (e) => [
   e.tipo ?? "Encontro",
@@ -3254,7 +3254,7 @@ function cartaoDetalhesEncontro(e) {
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     if (e.tipo !== inTipo.value && temFichaTreino(e) !== temFichaTreino({ tipo: inTipo.value })) {
-      if (!window.confirm("Mudar o tipo altera as fichas de treino: só os encontros têm séries, ligações e progressões. Os convocados que já existem mantêm-se. Continuar?")) return;
+      if (!window.confirm("Mudar o tipo altera as fichas de treino: só os encontros e os estágios têm séries, ligações e progressões. Os convocados que já existem mantêm-se. Continuar?")) return;
     }
     btn.disabled = true;
     const { error } = await sb.rpc("atualizar_encontro", {
@@ -3772,7 +3772,7 @@ async function carregarConvocatorias() {
     ecra.replaceChildren(el("h2", "Convocatórias"), ...extra, el("p", "Não foi possível carregar as convocatórias.", "vazio"));
     return;
   }
-  // Fichas de treino: só os encontros (as provas e os estágios não têm ficha).
+  // Fichas de treino: só os encontros e os estágios (as provas não têm ficha).
   const lista = [...(data ?? [])].filter((c) => temFichaTreino(c.encontros)).sort(
     (a, b) => (b.encontros?.data ?? "").localeCompare(a.encontros?.data ?? "")
       || (a.ginastas?.nome ?? "").localeCompare(b.ginastas?.nome ?? "", "pt"),
