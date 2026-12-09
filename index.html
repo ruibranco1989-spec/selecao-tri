@@ -3474,7 +3474,7 @@ async function abrirDocumentoConvocatoria(e, voltar) {
   }, "principal");
   topo.append(imprimir);
   const avisos = [];
-  if (!sel) avisos.push("Falta definir o selecionador desta modalidade (aba Convocatórias).");
+  if (!sel) avisos.push("Falta definir o selecionador desta modalidade (aba Geral).");
   if (!ginastas.length) avisos.push("Ainda não há ginastas convocados.");
   if (!enc.hora_concentracao && !enc.horario) avisos.push("Faltam a hora de concentração e o horário (Detalhes para a convocatória).");
   const partes = [topo];
@@ -3766,7 +3766,7 @@ async function carregarConvocatorias() {
   const [{ data, error }, extra] = await Promise.all([
     sb.from("convocatorias")
       .select("id, ginasta_id, encontros(nome, data, local, tipo), ginastas(nome, clube), fichas_encontro(snapshot)"),
-    ehAdmin() ? Promise.all([cartaoDocumentosConvocatoria(), cartaoSelecionadores()]) : Promise.resolve([]),
+    ehAdmin() ? Promise.all([cartaoDocumentosConvocatoria()]) : Promise.resolve([]),
   ]);
   if (error) {
     ecra.replaceChildren(el("h2", "Convocatórias"), ...extra, el("p", "Não foi possível carregar as convocatórias.", "vazio"));
@@ -5637,6 +5637,12 @@ async function renderVisaoClubes() {
   const layout = el("div", null, "clubes-layout");
   layout.append(caixa, mapaClubes(comGinastas));
   lista.append(titulo, layout);
+  // Selecionadores territoriais (assinam as convocatórias), por baixo dos clubes.
+  const sel = await cartaoSelecionadores();
+  if (layout.isConnected) {
+    sel.style.marginTop = "16px";
+    lista.append(sel);
+  }
 }
 
 // Morada do clube: o selecionador escreve-a e o sistema localiza-a no mapa (OpenStreetMap).
