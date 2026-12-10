@@ -3398,19 +3398,7 @@ async function preencherSelecionadores(secao) {
 
 function cartaoSelecionador(mod, s, fotoUrl, secao) {
   const cartao = el("article", null, "treinador-ficha");
-  const cab = el("div", null, "selecionador-cab");
-  if (fotoUrl) {
-    const img = el("img", null, "selecionador-foto");
-    img.src = fotoUrl;
-    img.alt = s?.nome ?? "";
-    cab.append(img);
-  } else {
-    cab.append(el("div", (s?.nome ?? "?").trim().charAt(0).toUpperCase(), "selecionador-foto sem-foto"));
-  }
-  const nomes = el("div");
-  nomes.append(el("h4", s?.nome ?? "Por definir"), el("span", `Selecionador de ${NOME_MODALIDADE[mod]}`, "plantel-subtitulo"));
-  cab.append(nomes);
-  cartao.append(cab);
+  cartao.append(cabecalhoPessoa(s?.nome ?? "Por definir", `Selecionador de ${NOME_MODALIDADE[mod]}`, fotoUrl));
   const dl = el("dl", null, "treinador-dados");
   const linha = (rotulo, valor, endereco, largo = false) => {
     const dt = el("dt", rotulo);
@@ -5108,7 +5096,7 @@ function selectComValor(opcoes, valor, rotulo) {
   return s;
 }
 
-const SELECT_TREINADOR = "id, nome_completo, email, telefone, grau, numero_filiado, numero_cedula";
+const SELECT_TREINADOR = "id, nome_completo, email, telefone, grau, numero_filiado, numero_cedula, foto_path";
 const ORDEM_MODALIDADE = { TRI: 0, DMT: 1 };
 const podeEditarClube = (codigo) => ehAdmin() || perfil?.clube === codigo;
 
@@ -5119,9 +5107,27 @@ const treinadorPessoal = (g, treinadores) => {
   return treinadores.length ? "Por escolher na ficha" : "Sem treinador registado";
 };
 
+// Foto (ou a inicial) ao lado do nome: o mesmo cabeçalho dos treinadores e dos selecionadores.
+function cabecalhoPessoa(nome, subtitulo, fotoUrl) {
+  const cab = el("div", null, "selecionador-cab");
+  if (fotoUrl) {
+    const img = el("img", null, "selecionador-foto");
+    img.src = fotoUrl;
+    img.alt = nome ?? "";
+    cab.append(img);
+  } else {
+    cab.append(el("div", (nome ?? "?").trim().charAt(0).toUpperCase() || "?", "selecionador-foto sem-foto"));
+  }
+  const nomes = el("div");
+  nomes.append(el("h4", nome));
+  if (subtitulo) nomes.append(el("span", subtitulo, "plantel-subtitulo"));
+  cab.append(nomes);
+  return cab;
+}
+
 function cartaoTreinador(t, codigo) {
   const cartao = el("article", null, "treinador-ficha");
-  cartao.append(el("h4", t.nome_completo));
+  cartao.append(cabecalhoPessoa(t.nome_completo, null, t.fotoUrl));
   const dl = el("dl", null, "treinador-dados");
   const linha = (rotulo, valor, endereco, largo = false) => {
     const dt = el("dt", rotulo);
@@ -5208,6 +5214,14 @@ function preencherFichaTreinador(t, codigo, aviso) {
     corpo.append(formularioTreinador(null, codigo));
     return;
   }
+  if (t.fotoUrl) {
+    const img = el("img", null, "selecionador-foto");
+    img.src = t.fotoUrl;
+    img.alt = t.nome_completo;
+    img.style.width = "96px";
+    img.style.height = "120px";
+    corpo.append(img);
+  }
   corpo.append(el("h3", "Dados"));
   const dl = el("dl");
   const campos = [
@@ -5266,6 +5280,9 @@ function formularioTreinador(t, codigo) {
   const inCedula = el("input");
   inCedula.type = "text";
   inCedula.value = t?.numero_cedula ?? "";
+  const inFoto = el("input");
+  inFoto.type = "file";
+  inFoto.accept = "image/*";
   const msg = el("div", null, "msg");
   const guardar = el("button", t ? "Guardar treinador" : "Adicionar treinador");
   guardar.type = "submit";
@@ -5279,6 +5296,7 @@ function formularioTreinador(t, codigo) {
     campo("Grau de treinador", selGrau),
     campo("Nº de filiado", inFiliado),
     campo("Nº de cédula de treinador", inCedula),
+    campo(t?.foto_path ? "Foto (escolhe outra para a trocar)" : "Foto", inFoto),
     msg,
     guardar,
     cancelar,
@@ -5301,6 +5319,19 @@ function formularioTreinador(t, codigo) {
       numero_cedula: inCedula.value.trim() || null,
     };
     guardar.disabled = true;
+    const ficheiro = inFoto.files[0];
+    if (ficheiro) {
+      const ext = (ficheiro.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+      const caminho = `${codigo}/treinador-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const { error: eFoto } = await sb.storage.from("fotos").upload(caminho, ficheiro, { contentType: ficheiro.type || "image/jpeg" });
+      if (eFoto) {
+        guardar.disabled = false;
+        msg.textContent = "Não foi possível enviar a foto.";
+        msg.classList.add("erro");
+        return;
+      }
+      dados.foto_path = caminho;
+    }
     const res = t
       ? await sb.from("treinadores").update(dados).eq("id", t.id)
       : await sb.from("treinadores").insert({ ...dados, clube: codigo });
@@ -6127,6 +6158,13 @@ async function renderGeral(codigo) {
     return;
   }
   const treinadores = resTreinadores.data ?? [];
+  const fotosTreinadores = treinadores.map((t) => t.foto_path).filter(Boolean);
+  if (fotosTreinadores.length) {
+    const { data: urls } = await sb.storage.from("fotos").createSignedUrls(fotosTreinadores, 3600);
+    if (pedido !== pedidoAtual) return;
+    const porCaminho = new Map((urls ?? []).filter((u) => u.signedUrl).map((u) => [u.path, u.signedUrl]));
+    for (const t of treinadores) t.fotoUrl = porCaminho.get(t.foto_path) ?? null;
+  }
 
   const porGinasta = new Map();
   for (const i of resInscricoes.data ?? []) {
