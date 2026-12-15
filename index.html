@@ -406,7 +406,7 @@
   .marca-letra.atual { background: var(--brand); color: #fff; opacity: 1; }
   .marca-letra.escolhida { background: var(--ok); color: #fff; }
   .progressao-elemento.marca-mudada { background: var(--ok-bg); border-radius: var(--raio-pequeno); padding-left: 8px; padding-right: 8px; }
-  .guardar-marcas { margin-top: 12px; }
+  .marca-confirmar { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--ok); border-radius: var(--raio-pequeno); background: var(--surface); }
   .progressao-lista { margin: 0 0 8px; padding-left: 1.4rem; }
   .progressao-lista li { margin: 4px 0; }
   .progressao-nova { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -4096,11 +4096,9 @@ function editorProgressoes(c, dados, recarregar) {
   const cartaoP = cartao(
     el("strong", "Progressões e marcas"),
     el("p", subirMarcas
-      ? "Progressões em texto livre, na ordem em que são escritas. Para subir a marca de um salto, toca na letra (B ou A) e no fim carrega em «Guardar marcas». A marca só sobe."
+      ? "Progressões em texto livre, na ordem em que são escritas. Para subir a marca de um salto, toca na letra (B ou A) e carrega em «Guardar» logo abaixo. A marca só sobe."
       : "Texto livre, na ordem em que são escritas. Não há limite de progressões por salto.", "sub"),
   );
-  // Subidas de marca escolhidas e ainda não guardadas: elemento_id → nova marca.
-  const subidas = new Map();
   const elementos = c.snap.elementos ?? [];
   if (!elementos.length) {
     cartaoP.append(el("p", "Sem saltos em aprendizagem nesta ficha, por isso não há progressões para escrever.", "vazio"));
@@ -4111,7 +4109,7 @@ function editorProgressoes(c, dados, recarregar) {
     const bloco = el("div", null, "progressao-elemento");
     const titulo = el("div", null, "progressao-titulo");
     titulo.append(el("h4", `${DIRECAO_TECNICA[e.direcao] ?? e.direcao} · ${e.codigo}`));
-    if (cat) titulo.append(seletorMarca(e, cat, dados, subirMarcas ? subidas : null, bloco));
+    if (cat) titulo.append(seletorMarca(e, cat, dados, subirMarcas ? { c, recarregar } : null, bloco));
     bloco.append(titulo);
     if (!cat) {
       bloco.append(el("p", "Este elemento não existe no catálogo atual.", "vazio"));
@@ -4152,34 +4150,13 @@ function editorProgressoes(c, dados, recarregar) {
     if (ehAdmin()) bloco.append(caixaObservacoes(c, dados, { alvo: "elemento", elemento_id: cat.id }));
     cartaoP.append(bloco);
   }
-  if (subirMarcas) {
-    const guardar = botaoEncontros("Guardar marcas", async () => {
-      const n = subidas.size;
-      if (!n) {
-        avisoEncontros("Não há subidas de marca para guardar. Toca na letra B ou A de um salto.", true);
-        return;
-      }
-      if (!window.confirm(`Guardar ${n} subida${n === 1 ? "" : "s"} de marca? Fica como avaliação deste encontro e a marca não volta a descer.`)) return;
-      guardar.disabled = true;
-      const pedido = Object.fromEntries([...subidas].map(([id, m]) => [String(id), m]));
-      const { error } = await sb.rpc("mudar_marcas_encontro", { p_convocatoria_id: c.id, p_marcas: pedido });
-      guardar.disabled = false;
-      if (error) {
-        avisoEncontros(error.message || "Não foi possível guardar as marcas.", true);
-        return;
-      }
-      await recarregar();
-      avisoEncontros("Marcas guardadas.");
-    }, "principal");
-    guardar.classList.add("guardar-marcas");
-    cartaoP.append(guardar);
-  }
   return cartaoP;
 }
 
 // Marca do salto no título do bloco: C · B · A, com a atual destacada.
-// subidas (só o selecionador): um toque numa letra acima escolhe a subida; tocar na atual desfaz.
-function seletorMarca(e, cat, dados, subidas, bloco) {
+// subir (só o selecionador): um toque numa letra acima abre, logo abaixo do salto,
+// a confirmação «Guardar»; guarda já essa subida. Tocar na atual (ou Cancelar) desfaz.
+function seletorMarca(e, cat, dados, subir, bloco) {
   const atual = marcaFinalFicha(e, cat, dados);
   const grupo = el("div", null, "marca-escolha");
   grupo.setAttribute("role", "group");
@@ -4187,26 +4164,47 @@ function seletorMarca(e, cat, dados, subidas, bloco) {
   const ordem = ["C", "B", "A"];
   const nivelAtual = ordem.indexOf(atual);
   const botoes = [];
+  let escolhida = atual;
+  let confirmar = null;
   const desenhar = () => {
-    const escolhida = subidas?.get(cat.id) ?? atual;
     for (const b of botoes) {
       const letra = b.dataset.marca;
       b.classList.toggle("atual", letra === atual);
       b.classList.toggle("escolhida", letra === escolhida && letra !== atual);
       b.setAttribute("aria-pressed", String(letra === escolhida));
     }
-    bloco.classList.toggle("marca-mudada", Boolean(subidas?.has(cat.id)));
+    bloco.classList.toggle("marca-mudada", escolhida !== atual);
+    confirmar?.remove();
+    confirmar = null;
+    if (escolhida === atual) return;
+    confirmar = el("div", null, "marca-confirmar");
+    confirmar.append(el("span", `Subir ${cat.codigo} de ${atual} para ${escolhida}? Fica como avaliação deste encontro e não volta a descer. `));
+    const guardar = botaoEncontros(`Guardar ${escolhida}`, async () => {
+      guardar.disabled = true;
+      cancelar.disabled = true;
+      const { error } = await sb.rpc("mudar_marcas_encontro", { p_convocatoria_id: subir.c.id, p_marcas: { [String(cat.id)]: escolhida } });
+      if (error) {
+        guardar.disabled = false;
+        cancelar.disabled = false;
+        avisoEncontros(error.message || "Não foi possível guardar a marca.", true);
+        return;
+      }
+      await subir.recarregar();
+      avisoEncontros(`Marca de ${cat.codigo} guardada: ${escolhida}.`);
+    }, "principal");
+    const cancelar = botaoEncontros("Cancelar", () => { escolhida = atual; desenhar(); });
+    confirmar.append(guardar, " ", cancelar);
+    bloco.querySelector(".progressao-titulo")?.after(confirmar);
   };
   for (const letra of ordem) {
     const b = el("button", letra, "marca-letra");
     b.type = "button";
     b.dataset.marca = letra;
     const acima = nivelAtual >= 0 && ordem.indexOf(letra) > nivelAtual;
-    if (!subidas || !(acima || letra === atual)) b.disabled = true;
+    if (!subir || !(acima || letra === atual)) b.disabled = true;
     b.title = letra === atual ? `Marca atual: ${letra}` : acima ? `Subir para ${letra}` : "A marca só sobe";
     b.addEventListener("click", () => {
-      if (letra === atual) subidas.delete(cat.id);
-      else subidas.set(cat.id, letra);
+      escolhida = letra;
       desenhar();
     });
     botoes.push(b);
