@@ -428,6 +428,7 @@
   .obs-item-acoes select { width: auto; }
   .obs-vis { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); }
   .obs-vis.obs-privada { background: var(--bad-bg); color: var(--bad); }
+  .obs-vis.obs-sn { background: #e8eefc; color: #2b4a9b; }
   .obs-texto { white-space: pre-wrap; }
   .obs-encontro h4 { margin: 14px 0 4px; font-size: .95rem; }
   .obs-serie { margin-top: 8px; }
@@ -976,7 +977,7 @@ button.ligacao:hover { background: none; color: #1a1760; }
     <div class="login-painel">
     <div class="login-caixa">
     <h2 class="titulo-login" id="titulo-entrar">Bem-vindo</h2>
-    <p class="sub" id="sub-entrar">Entre com a conta do seu clube ou de treinador territorial.</p>
+    <p class="sub" id="sub-entrar">Entre com a conta do seu clube ou com a sua conta pessoal.</p>
     <div id="aviso-login" class="msg ok" role="status"></div>
     <form id="form-login">
       <label for="utilizador">Nome de utilizador</label>
@@ -1023,6 +1024,7 @@ button.ligacao:hover { background: none; color: #1a1760; }
       <section id="ecra-propostas" class="hidden"></section>
       <section id="ecra-placeholder" class="card hidden"></section>
       <section id="ecra-agenda" class="hidden"></section>
+      <section id="ecra-utilizadores" class="hidden"></section>
       <section id="ecra-encontros" class="hidden"></section>
     </div>
   </section>
@@ -1169,7 +1171,19 @@ function mostrarEcra(nome) {
 
 const nomeClube = (codigo) => clubes.find((c) => c.codigo === codigo)?.nome ?? codigo;
 const nomeModalidade = (codigo) => modalidades.find((m) => m.codigo === codigo)?.nome ?? codigo;
-const ehAdmin = () => perfil?.papel === "admin";
+const ehAdmin = () => perfil?.papel === "admin"; // Treinador Territorial (TT): gere tudo
+const ehClube = () => perfil?.papel === "clube";
+const ehDirigente = () => perfil?.papel === "dirigente";
+const ehSN = () => perfil?.papel === "sn"; // Selecionador Nacional de uma disciplina (perfil.modalidade)
+const soConsulta = () => ehDirigente() || ehSN(); // vê, não altera (o SN só escreve observações)
+const veTodosClubes = () => ehAdmin() || soConsulta();
+const podeGerirUtilizadores = () => ehAdmin() || ehDirigente();
+function nomePerfil() {
+  if (ehAdmin()) return "Treinador Territorial";
+  if (ehDirigente()) return "Dirigente";
+  if (ehSN()) return `Selecionador Nacional · ${perfil.modalidade === "DMT" ? "DMT" : "Trampolim"}`;
+  return nomeClube(perfil?.clube);
+}
 const temNiveis = () => modalidadeAtiva === "DMT"; // por agora, só o DMT tem níveis definidos
 
 function marcar(container, codigo) {
@@ -1194,7 +1208,7 @@ function mensagemSemAcesso(pedido) {
 }
 
 async function iniciarSessao() {
-  const { data: p, error } = await sb.from("perfis").select("papel, clube").maybeSingle();
+  const { data: p, error } = await sb.from("perfis").select("user_id, papel, clube, modalidade, nome").maybeSingle();
   if (error || !p) {
     const { data: pedido } = await sb.from("pedidos_clube").select("nome, estado, motivo_recusa").maybeSingle();
     await sb.auth.signOut();
@@ -1203,6 +1217,7 @@ async function iniciarSessao() {
     return;
   }
   perfil = p;
+  if (ehSN()) modalidadeAtiva = perfil.modalidade;
 
   const { data: cl } = await sb.from("clubes").select("codigo, nome, morada, latitude, longitude").order("nome");
   clubes = cl ?? [];
@@ -1211,14 +1226,14 @@ async function iniciarSessao() {
 
   const quem = $("quem");
   quem.replaceChildren();
-  if (!ehAdmin() && LOGOS[perfil.clube]) {
+  if (ehClube() && LOGOS[perfil.clube]) {
     const logo = el("img");
     logo.src = LOGOS[perfil.clube];
     logo.alt = "";
     logo.className = "logo-clube-cabecalho";
     quem.append(logo);
   }
-  quem.append(ehAdmin() ? "Selecionador" : nomeClube(perfil.clube));
+  quem.append(nomePerfil());
   mostrarEcra("app");
   const { data: { user } } = await sb.auth.getUser();
   if (!user?.user_metadata?.chave_pessoal) pedirNovaChave(true);
@@ -1266,7 +1281,7 @@ function mostrarRegisto(ativo) {
   $("titulo-entrar").textContent = ativo ? "Criar conta de clube" : "Bem-vindo";
   $("sub-entrar").textContent = ativo
     ? "O pedido fica em análise até o selecionador aprovar o clube."
-    : "Entre com a conta do seu clube ou de treinador territorial.";
+    : "Entre com a conta do seu clube ou com a sua conta pessoal.";
   $("form-login").classList.toggle("hidden", ativo);
   $("linha-registo").classList.toggle("hidden", ativo);
   $("erro-login").textContent = "";
@@ -1411,6 +1426,7 @@ const ICONES_MENU = {
   encontros: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19c.6-3 2.8-5 5.5-5s4.9 2 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14c2.4 0 4.2 1.6 4.8 4"/>',
   rankings: '<path d="M4 20v-9h5v9M9.5 20V5h5v15M15 20v-7h5v7"/>',
   convocatorias: '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
+  utilizadores: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-6 7-6s6.2 2.4 7 6"/><path d="M18 4.5l1.2 1.2L21.5 3.4"/>',
 };
 
 // Secções ainda sem conteúdo definido
@@ -1427,12 +1443,21 @@ const ITENS_MENU = [
   { vista: "encontros", rotulo: "Encontros", icone: "encontros" },
   { vista: "rankings", rotulo: "Rankings", icone: "rankings" },
   { vista: "convocatorias", rotulo: "Convocatórias", icone: "convocatorias" },
+  { vista: "utilizadores", rotulo: "Utilizadores", icone: "utilizadores" },
 ];
+
+// O que cada perfil vê no menu (art. 18.º do regulamento).
+function itemVisivel(item) {
+  if (item.vista === "utilizadores") return podeGerirUtilizadores();
+  if (item.vista === "propostas") return !ehSN();
+  if (item.vista === "TRI" || item.vista === "DMT") return !ehSN() || item.vista === perfil.modalidade;
+  return true;
+}
 
 function construirMenu() {
   const nav = $("menu-itens");
   nav.replaceChildren();
-  for (const item of ITENS_MENU) {
+  for (const item of ITENS_MENU.filter(itemVisivel)) {
     const b = el("button", null, "item-menu");
     b.type = "button";
     b.dataset.vista = item.vista;
@@ -1448,7 +1473,7 @@ function construirMenu() {
       icone.innerHTML = `<svg viewBox="0 0 24 24" focusable="false">${ICONES_MENU[item.icone]}</svg>`;
       b.append(icone);
     }
-    b.append(el("span", item.rotulo, "menu-rotulo"));
+    b.append(el("span", item.vista === "propostas" && ehDirigente() ? "Pedidos de clubes" : item.rotulo, "menu-rotulo"));
     b.addEventListener("click", () => {
       abrirMenu(false);
       irPara(item.vista);
@@ -1464,6 +1489,7 @@ function irPara(v) {
   if (v === "agenda") return abrirAgenda();
   if (v === "encontros") return abrirEncontros();
   if (v === "convocatorias") return abrirConvocatorias();
+  if (v === "utilizadores") return abrirUtilizadores();
   mostrarVista(v);
   $("ecra-placeholder").replaceChildren(
     el("h2", PLACEHOLDERS[v]),
@@ -1492,7 +1518,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 function clubesVisiveis() {
-  return ehAdmin() ? clubes : clubes.filter((c) => c.codigo === perfil.clube);
+  return veTodosClubes() ? clubes : clubes.filter((c) => c.codigo === perfil.clube);
 }
 
 function construirTabsClubes() {
@@ -1649,7 +1675,7 @@ function desenharLista() {
   const colunas = [["", "col-foto"], ["Ginasta", ""], ["Nascimento", ""], ["Escalão", ""]];
   if (temNiveis()) colunas.push(["Nível", ""]);
   colunas.push(["Estado", ""], ["Última alteração", "secundaria"]);
-  if (!ehAdmin()) colunas.push(["", ""]);
+  if (ehClube()) colunas.push(["", ""]);
 
   const caixa = el("div", null, "tabela-caixa");
   const tabela = el("table", null, "tabela-ginastas");
@@ -1684,7 +1710,7 @@ function desenharLista() {
     tr.append(celulaEstado);
     tr.append(el("td", ultimaAlteracao(i), "secundaria"));
 
-    if (!ehAdmin()) {
+    if (ehClube()) {
       const celulaAcao = el("td");
       const br = el("button", l.pedidoFeito ? "Retirada pedida" : "Pedir retirada", "secundario");
       br.type = "button";
@@ -1767,10 +1793,12 @@ async function selecionarClube(codigo) {
     for (const u of urls ?? []) if (u.signedUrl) urlsFotos.set(u.path, u.signedUrl);
   }
   for (const i of inscritos) i.ginastas.fotoUrl = urlsFotos.get(i.ginastas.foto_path) ?? null;
-  const painel = await painelInscrever(codigo, inscritos);
-  if (pedido !== pedidoAtual) return;
-  painelAtual = painel;
-  lista.before(painel);
+  if (!soConsulta()) {
+    const painel = await painelInscrever(codigo, inscritos);
+    if (pedido !== pedidoAtual) return;
+    painelAtual = painel;
+    lista.before(painel);
+  }
 
   if (inscritos.length === 0) {
     mensagem(`Não há ginastas de ${nomeModalidade(modalidadeAtiva)} neste clube.`);
@@ -1919,7 +1947,7 @@ function painelNivel(insc) {
     if (ok) recarregarFicha("Proposta guardada.");
   });
   linhaProp.append(el("label", "Nível proposto", null), selProp, btnProp);
-  caixa.append(linhaProp, msgProp);
+  if (!soConsulta()) caixa.append(linhaProp, msgProp);
 
   // Confirmação (só o selecionador)
   if (ehAdmin()) {
@@ -1939,7 +1967,7 @@ function painelNivel(insc) {
   } else {
     const confInfo = insc.nivel_confirmado
       ? `Confirmado: ${insc.nivel_confirmado}${insc.confirmado_em ? " (" + dataCurta(insc.confirmado_em) + ")" : ""}`
-      : "Confirmado: ainda não confirmado pelo selecionador";
+      : "Confirmado: ainda não confirmado pelo Treinador Territorial";
     caixa.append(el("div", confInfo, `estado ${insc.nivel_confirmado ? "confirmado" : "pendente"}`));
   }
 
@@ -3185,7 +3213,7 @@ async function carregarEncontros() {
     ecra.replaceChildren(el("h2", "Encontros"), el("p", "Não foi possível carregar os encontros.", "vazio"));
     return;
   }
-  const lista = data ?? [];
+  const lista = (data ?? []).filter((e) => !ehSN() || e.modalidade === perfil.modalidade);
   const partes = [el("h2", "Encontros")];
   if (ehAdmin()) partes.push(cartaoNovoEncontro(), cartaoDificuldadesCatalogo());
   if (!lista.length) partes.push(el("p", "Ainda não há encontros.", "vazio"));
@@ -3481,10 +3509,12 @@ function cartaoSelecionador(mod, s, fotoUrl, secao) {
   linha("Nº de filiado", s?.numero_filiado);
   linha("Nº de cédula de treinador", s?.numero_cedula);
   cartao.append(dl);
-  const editar = el("button", s ? "Editar dados" : "Definir selecionador", "secundario");
-  editar.type = "button";
-  editar.addEventListener("click", () => abrirFichaSelecionador(mod, s, secao));
-  cartao.append(editar);
+  if (ehAdmin()) {
+    const editar = el("button", s ? "Editar dados" : "Definir selecionador", "secundario");
+    editar.type = "button";
+    editar.addEventListener("click", () => abrirFichaSelecionador(mod, s, secao));
+    cartao.append(editar);
+  }
   return cartao;
 }
 
@@ -3873,7 +3903,7 @@ function tabelaConvocadosEncontro(e, convocados, estado = new Map()) {
   }
   const t = el("table", null, "tabela-ginastas");
   const cab = el("tr");
-  const colunas = ehAdmin()
+  const colunas = veTodosClubes()
     ? ["Ginasta", "Clube", "Escalão", "Saltos B/C", "Preenchimento", ""]
     : ["Ginasta", "Escalão", "Saltos B/C", "Preenchimento", ""];
   for (const c of colunas) cab.append(el("th", c));
@@ -3887,7 +3917,7 @@ function tabelaConvocadosEncontro(e, convocados, estado = new Map()) {
     linha.append(
       el("td", c.ginastas?.nome ?? "—"),
     );
-    if (ehAdmin()) {
+    if (veTodosClubes()) {
       // Sigla do clube, com o nome completo ao passar o rato, para a tabela caber sem deslizar.
       const tdClube = el("td", c.ginastas?.clube ?? "—");
       tdClube.title = nomeClube(c.ginastas?.clube) ?? "";
@@ -3950,7 +3980,7 @@ async function carregarConvocatorias() {
   const t = el("table", null, "tabela-ginastas");
   const cab = el("tr");
   const estado = await estadoFichas(lista.map((c) => ({ id: c.id, ginasta_id: c.ginasta_id, snap: (Array.isArray(c.fichas_encontro) ? c.fichas_encontro[0] : c.fichas_encontro)?.snapshot ?? {} })));
-  const colunas = ehAdmin()
+  const colunas = veTodosClubes()
     ? ["Encontro", "Data", "Ginasta", "Clube", "Em aprendizagem", "Preenchimento", ""]
     : ["Encontro", "Data", "Ginasta", "Em aprendizagem", "Preenchimento", ""];
   for (const c of colunas) cab.append(el("th", c));
@@ -3965,7 +3995,7 @@ async function carregarConvocatorias() {
       el("td", dataSimples(c.encontros?.data)),
       el("td", c.ginastas?.nome ?? "—"),
     );
-    if (ehAdmin()) linha.append(el("td", nomeClube(c.ginastas?.clube) ?? "—"));
+    if (veTodosClubes()) linha.append(el("td", nomeClube(c.ginastas?.clube) ?? "—"));
     linha.append(
       el("td", String((snap.elementos ?? []).length)),
       celulaEstadoFicha(estado, c.id),
@@ -3982,7 +4012,9 @@ async function carregarConvocatorias() {
   const wrap = el("div");
   wrap.style.overflowX = "auto";
   wrap.append(t);
-  const ajuda = el("p", ehAdmin()
+  const ajuda = el("p", soConsulta()
+    ? (ehSN() ? "«Ficha» abre a ficha de treino de cada ginasta. Pode escrever as suas observações no fim da ficha." : "«Ficha» abre a ficha de treino de cada ginasta.")
+    : ehAdmin()
     ? "«Preencher» abre o ecrã das progressões, séries, ligações, observações e marcas de cada ginasta."
     : "Carrega em «Preencher» para indicar as progressões de cada salto em aprendizagem, as séries, as ligações e as dificuldades encontradas. Tudo o que preencheres sai na ficha impressa.", "sub");
   const tituloFichas = cartao(el("strong", "Fichas de treino dos encontros"), ajuda, wrap);
@@ -3999,7 +4031,7 @@ async function carregarDadosFicha(c) {
   const [{ data: progressoes, error: erroP }, { data: series, error: erroS }, { data: observacoes, error: erroO }, { data: avaliacoes, error: erroA }] = await Promise.all([
     sb.from("progressoes").select("id, elemento_id, ordem, texto, extra").eq("ginasta_id", c.ginasta_id),
     sb.from("series").select("numero, posicao, elemento_id").eq("convocatoria_id", c.id),
-    sb.from("observacoes").select("id, alvo, elemento_id, serie_numero, ligacao_numero, texto, visibilidade, criado_em").eq("convocatoria_id", c.id).order("criado_em"),
+    sb.from("observacoes").select("id, alvo, elemento_id, serie_numero, ligacao_numero, texto, visibilidade, criado_em, autor, origem").eq("convocatoria_id", c.id).order("criado_em"),
     sb.from("avaliacoes_tecnicas").select("id, data, origem, criado_em, encontro_id, marcas_tecnicas(elemento_id, marca)").eq("ginasta_id", c.ginasta_id),
   ]);
   if (erroP || erroS || erroO || erroA) return null;
@@ -4063,6 +4095,7 @@ async function abrirFichaConvocatoria(c, voltar) {
   const barra = [botaoEncontros("← Voltar", voltar), botaoEncontros("Evolução do ginasta", () => abrirEvolucao(c, voltar))];
   if (podeEditarFicha(c.snap)) barra.push(botaoEncontros("Preencher ficha de treino", () => abrirEditorFicha(c, voltar), "principal"));
   ecra.replaceChildren(...barra, fichaEncontro(c.snap, dados));
+  if (ehSN()) ecra.append(cartaoObservacoesSN(c, dados));
 }
 
 // Ecrã de escrita (só no ecrã, não se imprime): progressões por salto e as duas séries.
@@ -4869,7 +4902,10 @@ function fichaTecnicaParaEncontro(enc, dados) {
 
 // ---------- Observações, mudanças de marca e evolução (fase 3) ----------
 
-const textoObservacaoFicha = (o) => (o.visibilidade === "privada" ? `${o.texto} (privada)` : o.texto);
+const textoObservacaoFicha = (o) => {
+  const texto = o.origem === "sn" ? `SN: ${o.texto}` : o.texto;
+  return o.visibilidade === "privada" ? `${texto} (privada)` : texto;
+};
 
 function rotuloAlvoObservacao(o, dados) {
   if (o.alvo === "serie") return `Série ${o.serie_numero}`;
@@ -4892,7 +4928,7 @@ const observacaoDoAlvo = (o, alvo) =>
 
 async function recarregarObservacoes(c, dados) {
   const { data, error } = await sb.from("observacoes")
-    .select("id, alvo, elemento_id, serie_numero, ligacao_numero, texto, visibilidade, criado_em")
+    .select("id, alvo, elemento_id, serie_numero, ligacao_numero, texto, visibilidade, criado_em, autor, origem")
     .eq("convocatoria_id", c.id)
     .order("criado_em");
   if (!error) dados.observacoes = data ?? [];
@@ -4960,9 +4996,24 @@ function cartaoObservacoesGerais(c, dados) {
   return cartaoO;
 }
 
+// Selecionador Nacional: observações sobre o ginasta, identificadas como «SN» (art. 22.º).
+function cartaoObservacoesSN(c, dados) {
+  const cartaoO = cartao(
+    el("strong", "Observações do Selecionador Nacional"),
+    el("p", "Ficam identificadas como «SN». «Clube» é visível pelo clube; «Privada» fica só para o Treinador Territorial, o Dirigente e o Selecionador Nacional.", "sub"),
+  );
+  cartaoO.classList.add("nao-imprimir");
+  cartaoO.append(caixaObservacoes(c, dados, { alvo: "geral" }, "Observações gerais"));
+  return cartaoO;
+}
+
 function linhaObservacao(o, dados, recarregar) {
   const li = el("li");
-  li.append(el("span", o.visibilidade === "privada" ? "privada" : "clube", `obs-vis obs-${o.visibilidade}`), " ", el("span", o.texto, "obs-texto"));
+  li.append(el("span", o.visibilidade === "privada" ? "privada" : "clube", `obs-vis obs-${o.visibilidade}`), " ");
+  if (o.origem === "sn") li.append(el("span", "SN", "obs-vis obs-sn"), " ");
+  li.append(el("span", o.texto, "obs-texto"));
+  // O TT altera qualquer observação; o Selecionador Nacional só as suas.
+  if (!ehAdmin() && o.autor !== perfil?.user_id) return li;
   const editar = botaoEncontros("Editar", () => {
     const inp = el("textarea");
     inp.rows = 3;
@@ -5020,7 +5071,7 @@ async function carregarEvolucao(c) {
   let observacoes = [];
   if (ids.length) {
     const { data, error } = await sb.from("observacoes")
-      .select("id, convocatoria_id, alvo, elemento_id, serie_numero, ligacao_numero, texto, visibilidade, criado_em")
+      .select("id, convocatoria_id, alvo, elemento_id, serie_numero, ligacao_numero, texto, visibilidade, criado_em, origem")
       .in("convocatoria_id", ids)
       .order("criado_em");
     if (error) return null;
@@ -5090,7 +5141,7 @@ function secaoObservacoesEvolucao(dados) {
     const lista = el("ul", null, "obs-lista");
     for (const o of itens) {
       const li = el("li");
-      li.append(el("strong", rotuloAlvoObservacao(o, dados)), ": ", o.texto);
+      li.append(el("strong", rotuloAlvoObservacao(o, dados)), ": ", o.origem === "sn" ? `SN: ${o.texto}` : o.texto);
       if (o.visibilidade === "privada") li.append(el("span", " (privada)", "sub"));
       lista.append(li);
     }
@@ -5756,7 +5807,7 @@ function calendarioAgenda() {
 // Geral: o selecionador vê a visão de todos os clubes; cada clube vê o seu plantel.
 function abrirGeral() {
   mostrarVista("geral");
-  if (ehAdmin()) return renderVisaoClubes();
+  if (veTodosClubes()) return renderVisaoClubes();
   const visiveis = clubesVisiveis();
   if (!visiveis.length) {
     mensagem("Não há clubes para mostrar.");
@@ -6242,7 +6293,7 @@ async function renderGeral(codigo) {
   for (const g of grupos) g.ginasta.fotoUrl = urlsFotos.get(g.ginasta.foto_path) ?? null;
 
   const pagina = el("div", null, "plantel-pagina");
-  if (ehAdmin()) {
+  if (veTodosClubes()) {
     const topo = el("div", null, "voltar-clubes");
     const voltar = el("button", "← Todos os clubes", "secundario");
     voltar.type = "button";
@@ -6264,6 +6315,7 @@ function mostrarVista(v) {
   $("ecra-propostas").classList.toggle("hidden", v !== "propostas");
   $("ecra-placeholder").classList.toggle("hidden", !placeholder);
   $("ecra-agenda").classList.toggle("hidden", v !== "agenda");
+  $("ecra-utilizadores").classList.toggle("hidden", v !== "utilizadores");
   const ecraEncontros = v === "encontros" || v === "convocatorias";
   $("ecra-encontros").classList.toggle("hidden", !ecraEncontros);
   if (v !== "inscricoes") {
@@ -6279,8 +6331,171 @@ function mostrarVista(v) {
   }
   if (!placeholder) $("ecra-placeholder").replaceChildren();
   if (v !== "agenda") $("ecra-agenda").replaceChildren();
+  if (v !== "utilizadores") $("ecra-utilizadores").replaceChildren();
   if (!ecraEncontros) $("ecra-encontros").replaceChildren();
   marcarMenu(v);
+}
+
+// ---------- Utilizadores (Dirigente e TT) ----------
+// Contas pessoais (TT, Dirigente, SN): criar, repor a chave e retirar o acesso. As contas novas entram com
+// uma chave provisória e a app obriga a trocá-la na primeira entrada. A base de dados confirma quem pode.
+
+const ROTULO_PAPEL = { admin: "Treinador Territorial", dirigente: "Dirigente", sn: "Selecionador Nacional", clube: "Clube" };
+const rotuloPerfilUtilizador = (u) => (u.papel === "sn"
+  ? `Selecionador Nacional · ${u.modalidade === "DMT" ? "DMT" : "Trampolim"}`
+  : u.papel === "clube" ? `Clube · ${nomeClube(u.clube)}` : ROTULO_PAPEL[u.papel] ?? u.papel);
+
+async function abrirUtilizadores() {
+  mostrarVista("utilizadores");
+  await carregarUtilizadores();
+}
+
+async function carregarUtilizadores(aviso = null, erro = false) {
+  const ecra = $("ecra-utilizadores");
+  ecra.replaceChildren(el("h2", "Utilizadores"), el("p", "A carregar…", "vazio"));
+  const { data, error } = await sb.rpc("listar_utilizadores");
+  if (error) {
+    ecra.replaceChildren(el("h2", "Utilizadores"), el("p", "Não foi possível carregar os utilizadores.", "erro"));
+    return;
+  }
+  const todos = data ?? [];
+  const partes = [
+    el("h2", "Utilizadores"),
+    el("p", "Contas de acesso à plataforma. Uma conta nova entra com a chave provisória que indicar e tem de a trocar na primeira entrada.", "sub"),
+  ];
+  if (aviso) partes.push(el("div", aviso, `msg ${erro ? "erro" : "ok"}`));
+  partes.push(
+    cartaoNovoUtilizador(),
+    tabelaUtilizadores("Contas pessoais", todos.filter((u) => u.papel !== "clube"), true),
+    tabelaUtilizadores("Contas dos clubes", todos.filter((u) => u.papel === "clube"), false),
+  );
+  ecra.replaceChildren(...partes);
+}
+
+function cartaoNovoUtilizador() {
+  const c = cartao(el("strong", "Nova conta pessoal"));
+  const form = el("form", null, "form-encontro");
+  const inUtilizador = el("input");
+  inUtilizador.autocomplete = "off";
+  inUtilizador.placeholder = "ex.: sn.tri";
+  const selPerfil = el("select");
+  selPerfil.append(
+    opcao("sn|TRI", "Selecionador Nacional · Trampolim"),
+    opcao("sn|DMT", "Selecionador Nacional · DMT"),
+    opcao("dirigente|", "Dirigente"),
+    opcao("admin|", "Treinador Territorial"),
+  );
+  const inNome = el("input");
+  inNome.autocomplete = "off";
+  const inChave = el("input");
+  inChave.autocomplete = "new-password";
+  inChave.minLength = 8;
+  inChave.placeholder = "pelo menos 8 caracteres";
+  const msg = el("div", null, "msg");
+  const btn = el("button", "Criar conta");
+  btn.type = "submit";
+  form.append(campo("Nome de utilizador", inUtilizador), campo("Perfil", selPerfil), campo("Nome da pessoa (opcional)", inNome), campo("Chave provisória", inChave), msg, btn);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    msg.className = "msg";
+    msg.textContent = "";
+    const utilizador = inUtilizador.value.trim().toLowerCase();
+    const [papel, modalidade] = selPerfil.value.split("|");
+    if (!REGEX_UTILIZADOR.test(utilizador)) {
+      msg.textContent = "O nome de utilizador tem de ter entre 3 e 30 caracteres: letras sem acentos, números, ponto, hífen ou _.";
+      msg.classList.add("erro");
+      return;
+    }
+    if (inChave.value.length < 8) {
+      msg.textContent = "A chave provisória tem de ter pelo menos 8 caracteres.";
+      msg.classList.add("erro");
+      return;
+    }
+    btn.disabled = true;
+    const { error } = await sb.rpc("criar_utilizador", {
+      p_utilizador: utilizador,
+      p_papel: papel,
+      p_modalidade: modalidade || null,
+      p_nome: inNome.value.trim() || null,
+      p_chave: inChave.value,
+    });
+    btn.disabled = false;
+    if (error) {
+      msg.textContent = error.message || "Não foi possível criar a conta.";
+      msg.classList.add("erro");
+      return;
+    }
+    await carregarUtilizadores(`Conta «${utilizador}» criada. Comunique o nome de utilizador e a chave provisória à pessoa: na primeira entrada vai ter de escolher a sua própria chave.`);
+  });
+  c.append(form);
+  return c;
+}
+
+function tabelaUtilizadores(titulo, lista, pessoais) {
+  const c = cartao(el("strong", `${titulo} (${lista.length})`));
+  if (!lista.length) {
+    c.append(el("p", "Não há contas.", "vazio"));
+    return c;
+  }
+  const t = el("table", null, "tabela-ginastas");
+  const cab = el("tr");
+  for (const h of ["Utilizador", "Perfil", "Nome", "Último acesso", "Chave", ""]) cab.append(el("th", h));
+  t.append(el("thead"), el("tbody"));
+  t.querySelector("thead").append(cab);
+  for (const u of lista) {
+    const eu = u.user_id === perfil?.user_id;
+    const linha = el("tr");
+    const tdUtil = el("td");
+    tdUtil.append(el("strong", u.utilizador));
+    if (eu) tdUtil.append(el("div", "a sua conta", "sub"));
+    linha.append(
+      tdUtil,
+      el("td", rotuloPerfilUtilizador(u)),
+      el("td", u.nome ?? "—"),
+      el("td", u.ultimo_acesso ? dataCurta(u.ultimo_acesso) : "nunca entrou", "secundaria"),
+    );
+    const tdChave = el("td");
+    tdChave.append(el("span", u.chave_definida ? "Pessoal" : "Provisória", `estado ${u.chave_definida ? "confirmado" : "pendente"}`));
+    linha.append(tdChave);
+    const acoes = el("td", null, "acoes-ficha");
+    if (!eu) {
+      const bChave = botaoEncontros("Nova chave", () => {
+        const inp = el("input");
+        inp.autocomplete = "new-password";
+        inp.placeholder = "chave provisória";
+        inp.setAttribute("aria-label", `Nova chave provisória de ${u.utilizador}`);
+        const guardar = botaoEncontros("Guardar", async () => {
+          if (inp.value.length < 8) {
+            inp.focus();
+            return;
+          }
+          guardar.disabled = true;
+          const { error } = await sb.rpc("repor_chave_utilizador", { p_user_id: u.user_id, p_chave: inp.value });
+          if (error) await carregarUtilizadores(error.message || "Não foi possível repor a chave.", true);
+          else await carregarUtilizadores(`Nova chave provisória de «${u.utilizador}» guardada. Na próxima entrada vai ter de escolher a sua própria chave.`);
+        }, "principal");
+        const cancelar = botaoEncontros("Cancelar", () => carregarUtilizadores());
+        acoes.replaceChildren(inp, " ", guardar, " ", cancelar);
+        inp.focus();
+      });
+      acoes.append(bChave);
+      if (pessoais) {
+        acoes.append(" ", botaoEncontros("Retirar acesso", async () => {
+          if (!window.confirm(`Retirar o acesso de «${u.utilizador}» (${rotuloPerfilUtilizador(u)})?`)) return;
+          const { error } = await sb.rpc("retirar_utilizador", { p_user_id: u.user_id });
+          if (error) await carregarUtilizadores(error.message || "Não foi possível retirar o acesso.", true);
+          else await carregarUtilizadores(`Acesso de «${u.utilizador}» retirado. Pode voltar a criar a conta com o mesmo nome.`);
+        }));
+      }
+    }
+    linha.append(acoes);
+    t.querySelector("tbody").append(linha);
+  }
+  const wrap = el("div");
+  wrap.style.overflowX = "auto";
+  wrap.append(t);
+  c.append(wrap);
+  return c;
 }
 
 async function abrirPropostas() {
@@ -6298,7 +6513,7 @@ async function carregarPropostas() {
   const [{ data: props, error }, { data: esc }, { data: pedidos }] = await Promise.all([
     sb.from("propostas").select("*, ginastas(nome)").order("criado_em", { ascending: false }),
     sb.from("escaloes").select("modalidade, nome, idade_min, idade_max").order("idade_min"),
-    ehAdmin()
+    ehAdmin() || ehDirigente()
       ? sb.from("pedidos_clube")
           .select("id, utilizador, nome, codigo, morada, contacto, estado, motivo_recusa, criado_em, decidido_em")
           .order("criado_em", { ascending: false })
@@ -6312,7 +6527,11 @@ async function carregarPropostas() {
   escaloesTodos = esc ?? [];
   await carregarElementosTecnicos();
   if (ehAdmin()) desenharPropostasAdmin(props ?? [], pedidos ?? []);
-  else desenharPropostasClube(props ?? []);
+  else if (ehDirigente()) {
+    seccao.append(el("h2", "Pedidos de registo de clubes"));
+    if (!(pedidos ?? []).length) seccao.append(el("p", "Ainda não há pedidos de registo de clubes.", "vazio"));
+    desenharPedidosClube(pedidos ?? []);
+  } else desenharPropostasClube(props ?? []);
 }
 
 const textoProposta = (p) => (p.tipo === "novo_ginasta"
