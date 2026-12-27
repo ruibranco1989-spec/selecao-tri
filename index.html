@@ -1107,7 +1107,7 @@ let fichaAtual = null;
 let escaloesTodos = [];
 let requisitosDmt = []; // requisitos do DMT, de todos os escalões (ecrã das propostas)
 
-const NIVEIS = ["Nível 1", "Nível 2"];
+const NIVEIS = ["Nível 0", "Nível 1", "Nível 2"]; // Nível 0: proposto, mas sem evidenciar o 1 nem o 2
 
 // ---------- Utilidades ----------
 
@@ -2008,7 +2008,7 @@ function painelInscricaoTri(insc) {
 async function carregarRequisitos(escalao) {
   const { data, error } = await sb
     .from("requisitos")
-    .select("id, nivel, rotulo, genero, momento, codigo, posicoes, observacao")
+    .select("id, nivel, rotulo, genero, momento, codigo, posicoes, observacao, alternativa")
     .eq("modalidade", modalidadeAtiva)
     .eq("escalao", escalao);
   return error ? [] : (data ?? []);
@@ -2048,6 +2048,25 @@ const dadosLista = (campos) => {
 
 const ROTULO_MARCA = { Cumprido: "X", "Em aprendizagem": "A", "Não cumpre": "Não cumpre" };
 
+// Regulamento, art. 8.º: fica apurado para um nível quem cumpre mais de metade dos requisitos;
+// um grupo ligado por «ou» (mesma alternativa) conta como um só; o Nível 2 exige o Nível 1 completo.
+function apuramentoDmt(requisitos, estados) {
+  const contar = (nivel) => {
+    const grupos = new Map();
+    for (const r of requisitos.filter((x) => x.nivel === nivel)) {
+      const chave = r.alternativa ?? r.id;
+      grupos.set(chave, Boolean(grupos.get(chave)) || estados.get(r.id) === "Cumprido");
+    }
+    return { cumpridos: [...grupos.values()].filter(Boolean).length, total: grupos.size };
+  };
+  const n1 = contar("Nível 1");
+  const n2 = contar("Nível 2");
+  const maisDeMetade = (n) => n.cumpridos * 2 > n.total;
+  const n1Completo = n1.total > 0 && n1.cumpridos === n1.total;
+  const nivel = n1Completo && maisDeMetade(n2) ? "Nível 2" : maisDeMetade(n1) ? "Nível 1" : "Nível 0";
+  return { n1, n2, nivel };
+}
+
 // Com aoAlterar, as marcas ficam só em memória (proposta por enviar); sem ele, gravam-se logo na ficha.
 function folhaDmt(g, requisitos, editavel, aoAlterar) {
   const frag = el("div");
@@ -2059,8 +2078,8 @@ function folhaDmt(g, requisitos, editavel, aoAlterar) {
   const estados = g.marcas.dmt;
   const resumo = el("p", null, "sub");
   const atualizarResumo = () => {
-    const cumpridos = filtrados.filter((r) => estados.get(r.id) === "Cumprido").length;
-    resumo.textContent = `Critérios cumpridos: ${cumpridos} de ${filtrados.length}`;
+    const { n1, n2, nivel } = apuramentoDmt(filtrados, estados);
+    resumo.textContent = `Cumpridos: Nível 1, ${n1.cumpridos} de ${n1.total} · Nível 2, ${n2.cumpridos} de ${n2.total}. Pelas marcas, fica apurado para o ${nivel}.`;
   };
   atualizarResumo();
   frag.append(resumo);
@@ -6527,7 +6546,7 @@ async function carregarPropostas() {
           .order("criado_em", { ascending: false })
       : Promise.resolve({ data: [] }),
     sb.from("requisitos")
-      .select("id, escalao, nivel, rotulo, genero, momento, codigo, posicoes, observacao")
+      .select("id, escalao, nivel, rotulo, genero, momento, codigo, posicoes, observacao, alternativa")
       .eq("modalidade", "DMT")
       .order("id"),
   ]);

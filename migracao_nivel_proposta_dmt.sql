@@ -5,6 +5,37 @@
 -- do nível continua a ser feita pelo Treinador Territorial na ficha. Propostas antigas, sem
 -- nível nem requisitos, continuam a poder ser aceites. Pode correr-se mais do que uma vez.
 
+-- 1. Nível 0: ginasta proposto que não evidencia o Nível 1 nem o Nível 2 (art. 8.º, n.º 4)
+alter table inscricoes drop constraint if exists inscricoes_nivel_proposto_check;
+alter table inscricoes add constraint inscricoes_nivel_proposto_check
+  check (nivel_proposto in ('Nível 0', 'Nível 1', 'Nível 2'));
+alter table inscricoes drop constraint if exists inscricoes_nivel_confirmado_check;
+alter table inscricoes add constraint inscricoes_nivel_confirmado_check
+  check (nivel_confirmado in ('Nível 0', 'Nível 1', 'Nível 2'));
+
+-- 2. Requisitos do DMT iguais à tabela do regulamento
+-- Elementos ligados por «ou» têm a mesma alternativa e contam como um só requisito.
+alter table requisitos add column if not exists alternativa text;
+update requisitos set alternativa = '822 ou 813'
+  where modalidade = 'DMT' and escalao = 'Juvenil' and genero = 'Masculino' and nivel = 'Nível 2' and codigo in ('822', '813');
+update requisitos set alternativa = '821 ou 803'
+  where modalidade = 'DMT' and escalao = 'Júnior' and nivel = 'Nível 2' and codigo in ('821', '803');
+
+-- Sem fase indicada no regulamento: basta cumprir o elemento, em qualquer momento
+update requisitos set momento = 'qualquer', observacao = null
+  where modalidade = 'DMT' and momento = 'não indicado';
+update requisitos set observacao = 'ou 831 agrupado (alternativas)'
+  where modalidade = 'DMT' and escalao = 'Júnior' and genero = 'Masculino' and nivel = 'Nível 1' and codigo = '822';
+
+-- Posições que não coincidiam com o regulamento
+update requisitos set posicoes = 'agrupado ou encarpado'
+  where modalidade = 'DMT' and escalao = 'Iniciado' and genero = 'Feminino' and nivel = 'Nível 2' and codigo = '801';
+update requisitos set posicoes = 'agrupado ou empranchado'
+  where modalidade = 'DMT' and escalao = 'Sénior' and genero = 'Feminino' and nivel = 'Nível 2' and codigo = '822';
+update requisitos set posicoes = 'agrupado ou encarpado'
+  where modalidade = 'DMT' and escalao = 'Sénior' and genero = 'Masculino' and nivel = 'Nível 2' and codigo = '12001';
+
+-- 3. Aceitar a proposta leva o nível e os requisitos para a ficha
 create or replace function decidir_proposta(p_id bigint, p_aceitar boolean, p_motivo text default null)
 returns void
 language plpgsql
