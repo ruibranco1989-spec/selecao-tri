@@ -1105,6 +1105,7 @@ let painelAtual = null;
 let vista = "inscricoes";
 let fichaAtual = null;
 let escaloesTodos = [];
+let requisitosDmt = []; // requisitos do DMT, de todos os escalões (ecrã das propostas)
 
 const NIVEIS = ["Nível 1", "Nível 2"];
 
@@ -2047,7 +2048,8 @@ const dadosLista = (campos) => {
 
 const ROTULO_MARCA = { Cumprido: "X", "Em aprendizagem": "A", "Não cumpre": "Não cumpre" };
 
-function folhaDmt(g, requisitos, editavel) {
+// Com aoAlterar, as marcas ficam só em memória (proposta por enviar); sem ele, gravam-se logo na ficha.
+function folhaDmt(g, requisitos, editavel, aoAlterar) {
   const frag = el("div");
   const filtrados = requisitos.filter((r) => r.genero === g.genero);
   if (!filtrados.length) {
@@ -2080,17 +2082,23 @@ function folhaDmt(g, requisitos, editavel) {
     t.querySelector("thead").append(cabeca);
     for (const r of linhas) {
       const tr = el("tr");
-      tr.append(el("td", r.codigo), el("td", r.posicoes), el("td", r.momento));
+      const tdCodigo = el("td", r.codigo);
+      if (r.observacao) tdCodigo.append(el("div", r.observacao, "sub"));
+      tr.append(tdCodigo, el("td", r.posicoes), el("td", r.momento));
       const td = el("td", null, "marca-folha");
       if (editavel) {
         const sel = selectComValor(["", ...ESTADOS_DMT], estados.get(r.id) ?? "", `Marca do elemento ${r.codigo}, ${r.posicoes}, ${r.momento}`);
         for (const o of sel.options) o.textContent = o.value === "" ? "—" : ROTULO_MARCA[o.value];
         sel.dataset.anterior = estados.get(r.id) ?? "";
-        sel.addEventListener("change", () => alterarMarcaDmt(g, r, sel, msg, atualizarResumo));
+        sel.addEventListener("change", () => {
+          if (!aoAlterar) return alterarMarcaDmt(g, r, sel, msg, atualizarResumo);
+          aoAlterar(r.id, sel.value);
+          atualizarResumo();
+        });
         td.append(sel);
       } else {
         const estado = estados.get(r.id);
-        td.textContent = estado === "Cumprido" ? "X" : estado === "Em aprendizagem" ? "A" : "";
+        td.textContent = ROTULO_MARCA[estado] ?? "";
       }
       tr.append(td);
       t.querySelector("tbody").append(tr);
@@ -6510,7 +6518,7 @@ function avisoPropostas(texto, erro = false) {
 async function carregarPropostas() {
   const seccao = $("ecra-propostas");
   seccao.replaceChildren(el("p", "A carregar…", "vazio"));
-  const [{ data: props, error }, { data: esc }, { data: pedidos }] = await Promise.all([
+  const [{ data: props, error }, { data: esc }, { data: pedidos }, { data: reqs }] = await Promise.all([
     sb.from("propostas").select("*, ginastas(nome)").order("criado_em", { ascending: false }),
     sb.from("escaloes").select("modalidade, nome, idade_min, idade_max").order("idade_min"),
     ehAdmin() || ehDirigente()
@@ -6518,6 +6526,10 @@ async function carregarPropostas() {
           .select("id, utilizador, nome, codigo, morada, contacto, estado, motivo_recusa, criado_em, decidido_em")
           .order("criado_em", { ascending: false })
       : Promise.resolve({ data: [] }),
+    sb.from("requisitos")
+      .select("id, escalao, nivel, rotulo, genero, momento, codigo, posicoes, observacao")
+      .eq("modalidade", "DMT")
+      .order("id"),
   ]);
   seccao.replaceChildren();
   if (error) {
@@ -6525,6 +6537,7 @@ async function carregarPropostas() {
     return;
   }
   escaloesTodos = esc ?? [];
+  requisitosDmt = reqs ?? [];
   await carregarElementosTecnicos();
   if (ehAdmin()) desenharPropostasAdmin(props ?? [], pedidos ?? []);
   else if (ehDirigente()) {
@@ -6562,9 +6575,21 @@ function detalhesProposta(p) {
       const res = cumprimentoEssenciais({ genero: p.genero, dataNascimento: p.data_nascimento, marcas, catalogo: elementosTecnicos, escalaoInscricao: tri?.escalao });
       frag.append(cartaoEssenciais(res, { sugestao: p.estado === "pendente" }));
     }
+    const dmt = (p.modalidades ?? []).find((m) => m.modalidade === "DMT");
+    if (dmt?.requisitos) frag.append(detalhesDmtProposta(p.genero, dmt));
     if (p.avaliacao_tecnica) frag.append(detalhesTecnicosProposta(p.avaliacao_tecnica));
   }
   return frag;
+}
+
+// Na proposta: os requisitos do DMT que o clube marcou, recolhíveis.
+function detalhesDmtProposta(genero, dmt) {
+  const marcas = new Map(Object.entries(dmt.requisitos).map(([id, estado]) => [Number(id), estado]));
+  const det = el("details", null, "proposta-tecnica");
+  det.append(el("summary", "Requisitos do DMT por nível"));
+  det.append(el("p", "X = cumprido · A = em aprendizagem", "sub"));
+  det.append(folhaDmt({ genero, marcas: { dmt: marcas } }, requisitosDmt.filter((r) => r.escalao === dmt.escalao), false));
+  return det;
 }
 
 function estadoProposta(p) {
@@ -6672,6 +6697,31 @@ function cartaoNovoGinasta() {
     }
   });
 
+  // Requisitos do DMT: os do escalão e género escolhidos, por nível. As marcas guardam-se por requisito.
+  const linhaDmt = linhasMod.find((l) => l.codigo === "DMT");
+  const marcasDmt = new Map();
+  const folhaRequisitos = el("div");
+  const requisitosEscolhidos = () => requisitosDmt.filter((r) => r.escalao === linhaDmt?.sel.value && r.genero === selGenero.value);
+  const desenharRequisitos = () => {
+    folhaRequisitos.replaceChildren();
+    if (!linhaDmt?.chk.checked) return;
+    folhaRequisitos.append(el("h4", "Requisitos do DMT por nível"));
+    if (!selGenero.value) {
+      folhaRequisitos.append(el("p", "Escolhe o género para veres os requisitos.", "sub"));
+      return;
+    }
+    folhaRequisitos.append(el("p", "Marca os que o ginasta já cumpre. X = cumprido · A = em aprendizagem", "sub"));
+    folhaRequisitos.append(folhaDmt({ genero: selGenero.value, marcas: { dmt: marcasDmt } }, requisitosEscolhidos(), true, (id, estado) => {
+      if (estado) marcasDmt.set(id, estado);
+      else marcasDmt.delete(id);
+    }));
+  };
+  if (linhaDmt) {
+    linhaDmt.chk.addEventListener("change", desenharRequisitos);
+    linhaDmt.sel.addEventListener("change", desenharRequisitos);
+    selGenero.addEventListener("change", desenharRequisitos);
+  }
+
   const btn = el("button", "Enviar proposta");
   btn.type = "submit";
   btn.style.marginTop = "12px";
@@ -6694,6 +6744,7 @@ function cartaoNovoGinasta() {
     msgTecnica.textContent = "Não foi possível carregar a folha técnica. Atualize a página e tente de novo.";
     msgTecnica.className = "msg erro";
   }
+  folhaRequisitos.classList.add("largo");
   btn.classList.add("c6");
   btn.style.justifySelf = "end";
   msg.classList.add("largo");
@@ -6710,6 +6761,7 @@ function cartaoNovoGinasta() {
     celula("Participações CE", inCe, "c4"),
     celula("Participações CM", inCm, "c4"),
     celula("Modalidades, escalão e nível (DMT)", grupoMod, "largo"),
+    folhaRequisitos,
     celula("Observações (opcional)", taObs, "largo"),
     blocoTecnico,
     celula("Foto (opcional)", inFoto, "c6"),
@@ -6748,7 +6800,10 @@ function cartaoNovoGinasta() {
     const mods = linhasMod.filter((l) => l.chk.checked).map((l) => ({
       modalidade: l.codigo,
       escalao: l.sel.value,
-      ...(l.selNivel ? { nivel: l.selNivel.value } : {}),
+      ...(l.selNivel ? {
+        nivel: l.selNivel.value,
+        requisitos: Object.fromEntries(requisitosEscolhidos().filter((r) => marcasDmt.has(r.id)).map((r) => [r.id, marcasDmt.get(r.id)])),
+      } : {}),
     }));
     if (mods.length === 0 || mods.some((x) => !x.escalao)) {
       msg.textContent = "Escolhe pelo menos uma modalidade, com escalão.";

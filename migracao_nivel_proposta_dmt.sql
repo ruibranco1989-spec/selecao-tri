@@ -1,8 +1,9 @@
--- Migração: nível do DMT na proposta de novo ginasta
--- O formulário do clube envia o nível em propostas.modalidades (campo "nivel", só no DMT).
--- Ao aceitar a proposta, esse nível passa para inscricoes.nivel_proposto; a confirmação
--- continua a ser feita pelo Treinador Territorial na ficha. Propostas antigas, sem nível,
--- continuam a poder ser aceites. Pode correr-se mais do que uma vez.
+-- Migração: nível e requisitos do DMT na proposta de novo ginasta
+-- O formulário do clube envia, em propostas.modalidades e só no DMT, os campos "nivel" e
+-- "requisitos" (id do requisito -> marca). Ao aceitar a proposta, o nível passa para
+-- inscricoes.nivel_proposto e as marcas para avaliacoes_dmt (folha DMT da ficha). A confirmação
+-- do nível continua a ser feita pelo Treinador Territorial na ficha. Propostas antigas, sem
+-- nível nem requisitos, continuam a poder ser aceites. Pode correr-se mais do que uma vez.
 
 create or replace function decidir_proposta(p_id bigint, p_aceitar boolean, p_motivo text default null)
 returns void
@@ -45,6 +46,15 @@ begin
         insert into inscricoes (ginasta_id, modalidade, escalao, nivel_proposto)
         values (novo_id, m->>'modalidade', m->>'escalao',
                 case when m->>'modalidade' = 'DMT' then nullif(m->>'nivel', '') end);
+
+        -- Requisitos do DMT marcados pelo clube: só os do escalão e género do ginasta
+        if m->>'modalidade' = 'DMT' and jsonb_typeof(m->'requisitos') = 'object' then
+          insert into avaliacoes_dmt (ginasta_id, requisito_id, estado, atualizado_em)
+          select novo_id, r.id, m->'requisitos'->>r.id::text, now()
+          from requisitos r
+          where r.modalidade = 'DMT' and r.escalao = m->>'escalao' and r.genero = p.genero
+            and m->'requisitos'->>r.id::text in ('Cumprido', 'Em aprendizagem', 'Não cumpre');
+        end if;
       end loop;
 
       if p.avaliacao_tecnica is not null then
