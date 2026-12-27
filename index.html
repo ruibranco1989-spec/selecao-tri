@@ -1692,6 +1692,7 @@ function selecionarModalidade(codigo) {
 }
 
 const estadoNivel = (i) => {
+  if (i.proposta) return { texto: i.nivel_proposto ? `Proposto · ${i.nivel_proposto}` : "Proposto", classe: "pendente" };
   if (i.nivel_confirmado) return { texto: `Aceite · ${i.nivel_confirmado}`, classe: "confirmado" };
   if (i.confirmado_em) return { texto: i.nivel_proposto ? `Aceite · ${i.nivel_proposto} por confirmar` : "Aceite · nível por definir", classe: "confirmado" };
   if (i.nivel_proposto) return { texto: `Proposto · ${i.nivel_proposto}`, classe: "pendente" };
@@ -1721,7 +1722,7 @@ const ROTULOS_ESTADO = {
 function categoriaInscricao(i) {
   if (i.ginastas.confirmado_ano < anoAtual()) return "reconfirmar";
   if (i.confirmado_em || i.nivel_confirmado) return "confirmado";
-  if (!temNiveis()) return "pendente";
+  if (!temNiveis() || i.proposta) return "pendente";
   if (i.nivel_proposto) return "pendente";
   return "sem";
 }
@@ -1835,6 +1836,7 @@ function desenharLista() {
     tr.append(celulaFoto);
     const celulaNome = el("td");
     celulaNome.append(el("strong", i.ginastas.nome), el("div", i.ginastas.genero, "sub"));
+    if (i.proposta) celulaNome.append(el("div", AVISO_POR_DECIDIR, "sub"));
     tr.append(celulaNome);
     tr.append(el("td", dataOuTraco(i.ginastas.data_nascimento), "secundaria"));
     tr.append(el("td", i.escalao));
@@ -1846,7 +1848,8 @@ function desenharLista() {
     tr.append(celulaEstado);
     tr.append(el("td", ultimaAlteracao(i), "secundaria"));
 
-    if (ehClube()) {
+    if (ehClube() && i.proposta) tr.append(el("td"));
+    else if (ehClube()) {
       const celulaAcao = el("td");
       const br = el("button", l.pedidoFeito ? "Retirada pedida" : "Pedir retirada", "secundario");
       br.type = "button";
@@ -1859,9 +1862,10 @@ function desenharLista() {
       tr.append(celulaAcao);
     }
 
-    tr.addEventListener("click", () => abrirFicha(i));
+    const abrir = () => (i.proposta ? abrirPropostas() : abrirFicha(i));
+    tr.addEventListener("click", abrir);
     tr.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") abrirFicha(i);
+      if (e.key === "Enter") abrir();
     });
     corpo.append(tr);
   }
@@ -1920,7 +1924,9 @@ async function selecionarClube(codigo) {
     return;
   }
 
-  const inscritos = data ?? [];
+  const porDecidir = (await inscricoesPorDecidir(codigo)).filter((i) => i.modalidade === modalidadeAtiva);
+  if (pedido !== pedidoAtual) return;
+  const inscritos = [...(data ?? []), ...porDecidir];
   const caminhos = [...new Set(inscritos.map((i) => i.ginastas.foto_path).filter(Boolean))];
   const urlsFotos = new Map();
   if (caminhos.length) {
@@ -1930,7 +1936,7 @@ async function selecionarClube(codigo) {
   }
   for (const i of inscritos) i.ginastas.fotoUrl = urlsFotos.get(i.ginastas.foto_path) ?? null;
   if (!soConsulta()) {
-    const painel = await painelInscrever(codigo, inscritos);
+    const painel = await painelInscrever(codigo, inscritos.filter((i) => !i.proposta));
     if (pedido !== pedidoAtual) return;
     painelAtual = painel;
     lista.before(painel);
@@ -6005,9 +6011,10 @@ async function renderVisaoClubes() {
   barraAtual = null;
   limparMensagem();
 
-  const [resTreinadores, resInscricoes] = await Promise.all([
+  const [resTreinadores, resInscricoes, porDecidir] = await Promise.all([
     sb.from("treinadores").select("clube"),
     sb.from("inscricoes").select(SELECT_TODOS),
+    inscricoesPorDecidir(),
   ]);
   if (pedido !== pedidoAtual) return;
   if (resTreinadores.error || resInscricoes.error) {
@@ -6027,13 +6034,15 @@ async function renderVisaoClubes() {
     if (i.modalidade === "DMT") c.dmt += 1;
     if (estadoSelecao(i).classe === "pendente" || i.ginastas.confirmado_ano < anoAtual()) c.pendentes.add(i.ginastas.id);
   }
+  // Os que têm proposta por decidir só contam em Pendentes: ainda não estão inscritos.
+  for (const i of porDecidir) contagem.get(i.ginastas.clube)?.pendentes.add(i.ginastas.id);
 
   const titulo = el("div");
   titulo.append(el("h2", "Clubes na Seleção Territorial"), el("p", "Clique num clube para ver o plantel.", "plantel-subtitulo"));
 
   const tabelaEl = el("table", null, "tabela-ginastas");
   const cabeca = el("tr");
-  for (const [nome, classe, dica] of [["Clube", "", ""], ["Treinadores", "", ""], ["Trampolim", "", "Ginastas inscritos em Trampolim"], ["DMT", "", "Ginastas inscritos em DMT"], ["Pendentes", "", "Ginastas com inscrição Proposta ou por reconfirmar"]]) {
+  for (const [nome, classe, dica] of [["Clube", "", ""], ["Treinadores", "", ""], ["Trampolim", "", "Ginastas inscritos em Trampolim"], ["DMT", "", "Ginastas inscritos em DMT"], ["Pendentes", "", "Ginastas com proposta por decidir, inscrição Proposta ou por reconfirmar"]]) {
     const th = el("th", nome, classe);
     th.scope = "col";
     if (dica) th.title = dica;
@@ -6366,7 +6375,9 @@ function secaoTreinadores(codigo, treinadores) {
 
 function secaoGinastas(grupos, treinadores) {
   const secao = el("section", null, "plantel-secao");
-  secao.append(el("h3", `Ginastas na Seleção Territorial (${grupos.length})`));
+  const naSelecao = grupos.filter((g) => g.inscricoes.some((i) => !i.proposta)).length;
+  const porDecidir = grupos.length - naSelecao;
+  secao.append(el("h3", `Ginastas na Seleção Territorial (${naSelecao})${porDecidir ? ` · por decidir (${porDecidir})` : ""}`));
   if (!grupos.length) {
     secao.append(el("p", "Ainda não há ginastas deste clube na seleção.", "vazio"));
     return secao;
@@ -6389,6 +6400,7 @@ function secaoGinastas(grupos, treinadores) {
     celulaFoto.append(miniaturaGinasta(g.ginasta));
     const celulaNome = el("td");
     celulaNome.append(el("strong", g.ginasta.nome), el("div", g.ginasta.genero, "sub"));
+    if (g.inscricoes.some((i) => i.proposta)) celulaNome.append(el("div", AVISO_POR_DECIDIR, "sub"));
     if (g.ginasta.confirmado_ano < anoAtual()) celulaNome.append(el("div", "Por reconfirmar", "sub"));
     const detalhe = el("div", null, "plantel-detalhe");
     detalhe.append(el("span", `Treinador: ${treinadorPessoal(g.ginasta, treinadores)}`));
@@ -6407,8 +6419,10 @@ function secaoGinastas(grupos, treinadores) {
     }
     tr.append(el("td", treinadorPessoal(g.ginasta, treinadores), "secundaria"));
     const abrir = () => {
-      modalidadeAtiva = g.inscricoes[0].modalidade;
-      abrirFicha(g.inscricoes[0]);
+      const inscrita = g.inscricoes.find((i) => !i.proposta);
+      if (!inscrita) return abrirPropostas();
+      modalidadeAtiva = inscrita.modalidade;
+      abrirFicha(inscrita);
     };
     tr.addEventListener("click", abrir);
     tr.addEventListener("keydown", (e) => {
@@ -6433,9 +6447,10 @@ async function renderGeral(codigo) {
   barraAtual = null;
   limparMensagem();
 
-  const [resTreinadores, resInscricoes] = await Promise.all([
+  const [resTreinadores, resInscricoes, porDecidir] = await Promise.all([
     sb.from("treinadores").select(SELECT_TREINADOR).eq("clube", codigo).order("nome_completo"),
     sb.from("inscricoes").select(SELECT_TODOS).eq("ginastas.clube", codigo),
+    inscricoesPorDecidir(codigo),
   ]);
   if (pedido !== pedidoAtual) return;
   if (resTreinadores.error || resInscricoes.error) {
@@ -6452,7 +6467,7 @@ async function renderGeral(codigo) {
   }
 
   const porGinasta = new Map();
-  for (const i of resInscricoes.data ?? []) {
+  for (const i of [...(resInscricoes.data ?? []), ...porDecidir]) {
     if (!porGinasta.has(i.ginastas.id)) porGinasta.set(i.ginastas.id, { ginasta: i.ginastas, inscricoes: [] });
     porGinasta.get(i.ginastas.id).inscricoes.push(i);
   }
@@ -7295,6 +7310,36 @@ async function decidir(p, aceitar, motivo) {
   await carregarPropostas();
   if (error) avisoPropostas(error.message, true);
   else avisoPropostas(aceitar ? "Proposta aceite." : "Proposta recusada.");
+}
+
+// Propostas de novo ginasta por decidir, com a forma de uma inscrição por aparelho, para aparecerem como
+// "Proposto" nos quadros dos clubes. Ainda não há ficha: ao carregar, abre-se a Proposta de ginastas.
+// Ficam de fora os aparelhos que o ginasta já tem (proposta repetida).
+const AVISO_POR_DECIDIR = "Por decidir em Proposta de ginastas";
+
+async function inscricoesPorDecidir(codigo = null) {
+  let pedido = sb.from("propostas")
+    .select("id, clube, nome, genero, data_nascimento, foto_path, numero_filiado, licenca_fig, modalidades, criado_em")
+    .eq("tipo", "novo_ginasta").eq("estado", "pendente");
+  if (codigo) pedido = pedido.eq("clube", codigo);
+  const { data: props } = await pedido;
+  if (!props?.length) return [];
+  let fichas = sb.from("ginastas").select("id, nome, clube, data_nascimento, numero_filiado, licenca_fig, inscricoes(modalidade)").order("id");
+  if (codigo) fichas = fichas.eq("clube", codigo);
+  const { data: gins } = await fichas;
+  return props.flatMap((p) => {
+    const g = (gins ?? []).find((x) => x.clube === p.clube && mesmoGinasta(x, p));
+    const ginastas = {
+      id: g?.id ?? `proposta-${p.id}`, nome: p.nome, genero: p.genero, clube: p.clube, confirmado_ano: anoAtual(),
+      data_nascimento: p.data_nascimento, foto_path: p.foto_path, treinador_id: null,
+    };
+    return (p.modalidades ?? [])
+      .filter((m) => !g?.inscricoes.some((i) => i.modalidade === m.modalidade))
+      .map((m) => ({
+        proposta: true, id: null, modalidade: m.modalidade, escalao: m.escalao, nivel_proposto: m.nivel || null,
+        proposto_em: p.criado_em, nivel_confirmado: null, confirmado_em: null, ginastas,
+      }));
+  });
 }
 
 async function retiradasPendentes() {
