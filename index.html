@@ -7032,6 +7032,7 @@ function avisoGinastaExistente(p) {
   const g = ginastasPropostas.find((x) => x.clube === p.clube && mesmoGinasta(x, p));
   if (!g) return null;
   const caixa = el("div", null, "nivel-box");
+  caixa.style.margin = "8px 0";
   const atuais = g.inscricoes.map((i) => `${i.modalidade} (${estadoSelecao(i).texto})`).join(", ");
   caixa.append(el("strong", `Este ginasta já tem ficha${atuais ? `: ${atuais}` : ""}`));
   const novas = (p.modalidades ?? []).map((m) => m.modalidade).filter((m) => !g.inscricoes.some((i) => i.modalidade === m));
