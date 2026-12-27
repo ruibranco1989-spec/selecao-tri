@@ -1105,6 +1105,7 @@ let painelAtual = null;
 let vista = "inscricoes";
 let fichaAtual = null;
 let escaloesTodos = [];
+let ginastasPropostas = []; // ginastas que já têm ficha (ecrã das propostas do TT)
 let requisitosDmt = []; // requisitos do DMT, de todos os escalões (ecrã das propostas)
 
 const NIVEIS = ["Nível 0", "Nível 1", "Nível 2"]; // Nível 0: proposto, mas sem evidenciar o 1 nem o 2
@@ -1559,14 +1560,15 @@ function selecionarModalidade(codigo) {
 
 const estadoNivel = (i) => {
   if (i.nivel_confirmado) return { texto: `Aceite · ${i.nivel_confirmado}`, classe: "confirmado" };
+  if (i.confirmado_em) return { texto: i.nivel_proposto ? `Aceite · ${i.nivel_proposto} por confirmar` : "Aceite · nível por definir", classe: "confirmado" };
   if (i.nivel_proposto) return { texto: `Proposto · ${i.nivel_proposto}`, classe: "pendente" };
   return { texto: "Sem proposta", classe: "pendente" };
 };
-// No TRI não há nível: a inscrição fica Proposta até o selecionador a aceitar (confirmado_em).
+// No TRI não há nível: conta só a aceitação do selecionador (confirmado_em).
 const estadoTri = (x) => (x.confirmado_em
   ? { texto: "Aceite", classe: "confirmado" }
   : { texto: "Proposto", classe: "pendente" });
-// Estado do ginasta numa modalidade: no DMT é o nível; no TRI é a aceitação da inscrição.
+// Estado do ginasta numa modalidade. No DMT, um ginasta aceite pode ter o nível ainda por confirmar.
 const estadoSelecao = (x) => (x.modalidade === "DMT" ? estadoNivel(x) : estadoTri(x));
 
 // ---------- Lista de ginastas em tabela ----------
@@ -1585,8 +1587,8 @@ const ROTULOS_ESTADO = {
 
 function categoriaInscricao(i) {
   if (i.ginastas.confirmado_ano < anoAtual()) return "reconfirmar";
-  if (!temNiveis()) return i.confirmado_em ? "confirmado" : "pendente";
-  if (i.nivel_confirmado) return "confirmado";
+  if (i.confirmado_em || i.nivel_confirmado) return "confirmado";
+  if (!temNiveis()) return "pendente";
   if (i.nivel_proposto) return "pendente";
   return "sem";
 }
@@ -1830,10 +1832,13 @@ const rotuloEscalao = (e) => {
 };
 
 async function painelInscrever(codigo, inscritos) {
-  const caixa = el("div", null, "card");
+  // Fechado à partida: lá dentro estão ginastas do clube que não são desta modalidade.
+  const caixa = el("details", null, "card");
   caixa.id = "painel-inscrever";
   caixa.style.marginBottom = "12px";
-  caixa.append(el("strong", `Inscrever ginasta em ${nomeModalidade(modalidadeAtiva)}`));
+  const titulo = el("summary", `Inscrever em ${nomeModalidade(modalidadeAtiva)} um ginasta que o clube já tem noutra modalidade`);
+  titulo.style.cursor = "pointer";
+  caixa.append(titulo);
 
   const [{ data: gs }, { data: esc }] = await Promise.all([
     sb.from("ginastas").select("id, nome, genero, data_nascimento").eq("clube", codigo).order("nome"),
@@ -1961,7 +1966,7 @@ function painelNivel(insc) {
       btnConf.disabled = true;
       const ok = await guardarCampo("nivel_confirmado", selConf.value, insc.id, msgConf);
       btnConf.disabled = false;
-      if (ok) recarregarFicha("Aceitação guardada.");
+      if (ok) recarregarFicha("Nível guardado.");
     });
     linhaConf.append(el("label", "Nível confirmado", null), selConf, btnConf);
     caixa.append(linhaConf, msgConf);
@@ -1975,10 +1980,10 @@ function painelNivel(insc) {
   return caixa;
 }
 
-// Trampolim: a inscrição fica proposta até o selecionador a aceitar (ou retirar a aceitação).
-function painelInscricaoTri(insc) {
+// A inscrição fica proposta até o selecionador a aceitar (ou retirar a aceitação).
+function painelInscricao(insc) {
   const caixa = el("div", null, "nivel-box");
-  const aceite = Boolean(insc.confirmado_em);
+  const aceite = Boolean(insc.confirmado_em || insc.nivel_confirmado);
   const texto = aceite
     ? `Aceite${insc.confirmado_em ? " em " + dataCurta(insc.confirmado_em) : ""}.`
     : `Proposto${insc.proposto_em ? " em " + dataCurta(insc.proposto_em) : ""}, ainda não aceite pelo selecionador.`;
@@ -2626,12 +2631,11 @@ function preencherFicha(g, insc, requisitos, aviso) {
     ["Participações distritais", g.participacoes_distritais],
     ["Participações nacionais", g.participacoes_nacionais],
   ]));
+  corpo.append(el("h3", "Inscrição"));
+  corpo.append(painelInscricao(insc));
   if (temNiveis()) {
     corpo.append(el("h3", "Nível"));
     corpo.append(painelNivel(insc));
-  } else {
-    corpo.append(el("h3", "Inscrição"));
-    corpo.append(painelInscricaoTri(insc));
   }
 
   corpo.append(el("h3", "Elementos que executa"));
@@ -6548,8 +6552,9 @@ function avisoPropostas(texto, erro = false) {
 async function carregarPropostas() {
   const seccao = $("ecra-propostas");
   seccao.replaceChildren(el("p", "A carregar…", "vazio"));
-  const [{ data: props, error }, { data: esc }, { data: pedidos }, { data: reqs }] = await Promise.all([
-    sb.from("propostas").select("*, ginastas(nome)").order("criado_em", { ascending: false }),
+  const [{ data: props, error }, { data: esc }, { data: pedidos }, { data: reqs }, { data: gins }] = await Promise.all([
+    // As "agregada" já estão dentro de uma proposta mais recente do mesmo ginasta.
+    sb.from("propostas").select("*, ginastas(nome)").neq("estado", "agregada").order("criado_em", { ascending: false }),
     sb.from("escaloes").select("modalidade, nome, idade_min, idade_max").order("idade_min"),
     ehAdmin() || ehDirigente()
       ? sb.from("pedidos_clube")
@@ -6560,6 +6565,9 @@ async function carregarPropostas() {
       .select("id, escalao, nivel, rotulo, genero, momento, codigo, posicoes, observacao, alternativa")
       .eq("modalidade", "DMT")
       .order("id"),
+    ehAdmin()
+      ? sb.from("ginastas").select("id, nome, clube, data_nascimento, numero_filiado, licenca_fig, inscricoes(modalidade, escalao, nivel_proposto, nivel_confirmado, confirmado_em)").order("id")
+      : Promise.resolve({ data: [] }),
   ]);
   seccao.replaceChildren();
   if (error) {
@@ -6568,6 +6576,7 @@ async function carregarPropostas() {
   }
   escaloesTodos = esc ?? [];
   requisitosDmt = reqs ?? [];
+  ginastasPropostas = gins ?? [];
   await carregarElementosTecnicos();
   if (ehAdmin()) desenharPropostasAdmin(props ?? [], pedidos ?? []);
   else if (ehDirigente()) {
@@ -6921,8 +6930,47 @@ function desenharPropostasClube(props) {
   }
 }
 
+// O mesmo ginasta: nome igual e pelo menos a data de nascimento, o filiado ou a licença FIG em comum.
+// É a regra da função mesmo_ginasta da base de dados, que decide ao aceitar; aqui serve só para avisar.
+function mesmoGinasta(a, b) {
+  const nome = (x) => semAcentos(x.nome).trim().replace(/\s+/g, " ");
+  const numeroIgual = (x, y) => {
+    const n = (x ?? "").trim();
+    return n === (y ?? "").trim() && !/^0*$/.test(n);
+  };
+  return nome(a) === nome(b) && (
+    (a.data_nascimento != null && a.data_nascimento === b.data_nascimento)
+    || numeroIgual(a.numero_filiado, b.numero_filiado)
+    || numeroIgual(a.licenca_fig, b.licenca_fig));
+}
+
+// Aviso ao selecionador quando o ginasta proposto já tem ficha: o que a proposta acrescenta e o que não bate certo.
+function avisoGinastaExistente(p) {
+  if (p.tipo !== "novo_ginasta") return null;
+  const g = ginastasPropostas.find((x) => x.clube === p.clube && mesmoGinasta(x, p));
+  if (!g) return null;
+  const caixa = el("div", null, "nivel-box");
+  const atuais = g.inscricoes.map((i) => `${i.modalidade} (${estadoSelecao(i).texto})`).join(", ");
+  caixa.append(el("strong", `Este ginasta já tem ficha${atuais ? `: ${atuais}` : ""}`));
+  const novas = (p.modalidades ?? []).map((m) => m.modalidade).filter((m) => !g.inscricoes.some((i) => i.modalidade === m));
+  caixa.append(el("div", novas.length
+    ? `Ao aceitar, acrescenta ${novas.join(" e ")} à mesma ficha.`
+    : "Proposta repetida: não acrescenta nenhum aparelho. Ao aceitar, não se cria outra ficha.", "sub"));
+  const diferencas = [
+    ["nascimento", dataOuTraco(g.data_nascimento), dataOuTraco(p.data_nascimento)],
+    ["filiado", g.numero_filiado ?? "—", p.numero_filiado ?? "—"],
+    ["licença FIG", g.licenca_fig ?? "—", p.licenca_fig ?? "—"],
+  ].filter(([, a, b]) => String(a).trim() !== String(b).trim());
+  if (diferencas.length) {
+    caixa.append(el("div", `Dados diferentes: ${diferencas.map(([n, a, b]) => `${n} ${a} na ficha e ${b} na proposta`).join("; ")}. Ao aceitar, ficam os da ficha.`, "sub"));
+  }
+  return caixa;
+}
+
 function cartaoDecisao(p) {
   const c = cartao(detalhesProposta(p));
+  const aviso = avisoGinastaExistente(p);
+  if (aviso) c.append(aviso);
   if (p.foto_path) {
     const foto = el("img");
     foto.className = "foto";
