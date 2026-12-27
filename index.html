@@ -849,6 +849,13 @@ img.menu-icone { object-fit: contain; }
 .secao-matriz { margin-bottom: 12px; }
 .marca-folha { text-align: center; font-weight: 700; font-size: 1.05rem; }
 .marca-folha select { font-weight: 700; text-align: center; min-width: 6.5rem; }
+/* No telemóvel a coluna Marca tem de caber sem deslizar a tabela. */
+@media (max-width: 600px) {
+  .folha-dmt th, .folha-dmt td { padding: 8px 5px; font-size: .8rem; letter-spacing: 0; }
+  .folha-dmt th { font-size: .66rem; }
+  .folha-dmt td { overflow-wrap: anywhere; }
+  .marca-folha select { min-width: 0; width: 4rem; padding-left: 6px; padding-right: 6px; }
+}
 .selecao-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin: 6px 0 4px; }
 .selecao-item { color: var(--ink); display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--line-forte); border-radius: var(--raio); background: var(--surface); cursor: pointer; }
 .selecao-item.ativo { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); background: var(--brand-soft); }
