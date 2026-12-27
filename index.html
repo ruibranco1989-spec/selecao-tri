@@ -6543,7 +6543,7 @@ function detalhesProposta(p) {
   frag.append(el("strong", textoProposta(p)));
   frag.append(el("div", `${nomeClube(p.clube)} · enviada em ${dataCurta(p.criado_em)}`, "sub"));
   if (p.tipo === "novo_ginasta") {
-    const mods = (p.modalidades ?? []).map((m) => `${m.modalidade} (${m.escalao})`).join(", ");
+    const mods = (p.modalidades ?? []).map((m) => `${m.modalidade} (${[m.escalao, m.nivel].filter(Boolean).join(" · ")})`).join(", ");
     frag.append(el("div", `${p.genero} · nascido(a) em ${dataCurta(p.data_nascimento)} · ${mods}`, "sub"));
     if (p.primeiro_nome) frag.append(el("div", `Nome a usar: ${p.primeiro_nome} ${p.ultimo_nome ?? ""}`.trim(), "sub"));
     const dadosPessoais = [
@@ -6646,11 +6646,22 @@ function cartaoNovoGinasta() {
     const sel = el("select");
     sel.disabled = true;
     preencherEscaloes(sel, escaloesTodos.filter((x) => x.modalidade === m.codigo), null);
-    chk.addEventListener("change", () => { sel.disabled = !chk.checked; });
+    // Só o DMT tem níveis: o clube propõe-o logo aqui e o TT confirma-o depois de aceitar.
+    const selNivel = m.codigo === "DMT" ? selectNivel(null) : null;
+    if (selNivel) {
+      selNivel.options[0].textContent = "— nível proposto —";
+      selNivel.setAttribute("aria-label", "Nível proposto no DMT");
+      selNivel.disabled = true;
+    }
+    chk.addEventListener("change", () => {
+      sel.disabled = !chk.checked;
+      if (selNivel) selNivel.disabled = !chk.checked;
+    });
     const linha = el("div", null, "nivel-linha");
     linha.style.marginTop = "8px";
     linha.append(chk, el("span", `${m.codigo} · ${m.nome}`), sel);
-    return { codigo: m.codigo, chk, sel, linha };
+    if (selNivel) linha.append(selNivel);
+    return { codigo: m.codigo, chk, sel, selNivel, linha };
   });
   const grupoMod = el("div");
   for (const l of linhasMod) grupoMod.append(l.linha);
@@ -6698,7 +6709,7 @@ function cartaoNovoGinasta() {
     celula("Participações CMGI", inCmgi, "c4"),
     celula("Participações CE", inCe, "c4"),
     celula("Participações CM", inCm, "c4"),
-    celula("Modalidades e escalão", grupoMod, "largo"),
+    celula("Modalidades, escalão e nível (DMT)", grupoMod, "largo"),
     celula("Observações (opcional)", taObs, "largo"),
     blocoTecnico,
     celula("Foto (opcional)", inFoto, "c6"),
@@ -6734,9 +6745,18 @@ function cartaoNovoGinasta() {
       msg.classList.add("erro");
       return;
     }
-    const mods = linhasMod.filter((l) => l.chk.checked).map((l) => ({ modalidade: l.codigo, escalao: l.sel.value }));
+    const mods = linhasMod.filter((l) => l.chk.checked).map((l) => ({
+      modalidade: l.codigo,
+      escalao: l.sel.value,
+      ...(l.selNivel ? { nivel: l.selNivel.value } : {}),
+    }));
     if (mods.length === 0 || mods.some((x) => !x.escalao)) {
       msg.textContent = "Escolhe pelo menos uma modalidade, com escalão.";
+      msg.classList.add("erro");
+      return;
+    }
+    if (mods.some((x) => x.modalidade === "DMT" && !x.nivel)) {
+      msg.textContent = "Escolhe o nível proposto no DMT.";
       msg.classList.add("erro");
       return;
     }

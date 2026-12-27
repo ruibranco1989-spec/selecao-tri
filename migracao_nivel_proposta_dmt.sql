@@ -1,0 +1,78 @@
+-- Migração: nível do DMT na proposta de novo ginasta
+-- O formulário do clube envia o nível em propostas.modalidades (campo "nivel", só no DMT).
+-- Ao aceitar a proposta, esse nível passa para inscricoes.nivel_proposto; a confirmação
+-- continua a ser feita pelo Treinador Territorial na ficha. Propostas antigas, sem nível,
+-- continuam a poder ser aceites. Pode correr-se mais do que uma vez.
+
+create or replace function decidir_proposta(p_id bigint, p_aceitar boolean, p_motivo text default null)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  p propostas%rowtype;
+  m jsonb;
+  novo_id int;
+  av_id bigint;
+begin
+  if not exists (select 1 from perfis where user_id = auth.uid() and papel = 'admin') then
+    raise exception 'Só o selecionador pode decidir propostas.';
+  end if;
+
+  select * into p from propostas where id = p_id for update;
+  if not found then
+    raise exception 'Proposta não encontrada.';
+  end if;
+  if p.estado <> 'pendente' then
+    raise exception 'Esta proposta já foi decidida.';
+  end if;
+
+  if p_aceitar then
+    if p.tipo = 'novo_ginasta' then
+      insert into ginastas (nome, genero, clube, data_nascimento, observacoes, foto_path,
+                            numero_filiado, licenca_fig, inicio_modalidade,
+                            participacoes_cmgi, participacoes_ce, participacoes_cm,
+                            primeiro_nome, ultimo_nome)
+      values (p.nome, p.genero, p.clube, p.data_nascimento, p.observacoes, p.foto_path,
+              nullif(btrim(p.numero_filiado), ''), nullif(btrim(p.licenca_fig), ''), p.inicio_modalidade,
+              p.participacoes_cmgi, p.participacoes_ce, p.participacoes_cm,
+              coalesce(nullif(btrim(p.primeiro_nome), ''), regexp_replace(btrim(p.nome), '\s.*$', '')),
+              coalesce(nullif(btrim(p.ultimo_nome), ''), regexp_replace(btrim(p.nome), '^.*\s', '')))
+      returning id into novo_id;
+
+      for m in select value from jsonb_array_elements(p.modalidades) loop
+        insert into inscricoes (ginasta_id, modalidade, escalao, nivel_proposto)
+        values (novo_id, m->>'modalidade', m->>'escalao',
+                case when m->>'modalidade' = 'DMT' then nullif(m->>'nivel', '') end);
+      end loop;
+
+      if p.avaliacao_tecnica is not null then
+        if not marcas_tecnicas_validas(p.avaliacao_tecnica -> 'marcas') then
+          raise exception 'A folha técnica da proposta precisa de pelo menos uma marca (A, B ou C).';
+        end if;
+
+        insert into avaliacoes_tecnicas (ginasta_id, origem, observacoes, registado_por)
+        values (novo_id, 'proposta', nullif(btrim(p.avaliacao_tecnica ->> 'observacoes'), ''), p.criado_por)
+        returning id into av_id;
+
+        insert into marcas_tecnicas (avaliacao_id, elemento_id, marca)
+        select av_id, e.id, p.avaliacao_tecnica -> 'marcas' ->> e.id::text
+        from elementos_tecnicos e
+        where p.avaliacao_tecnica -> 'marcas' ->> e.id::text is not null;
+      end if;
+    else
+      delete from inscricoes where ginasta_id = p.ginasta_id and modalidade = p.modalidade;
+    end if;
+
+    update propostas set estado = 'aceite', decidido_em = now() where id = p_id;
+  else
+    update propostas
+      set estado = 'recusada', motivo_recusa = nullif(btrim(p_motivo), ''), decidido_em = now()
+      where id = p_id;
+  end if;
+end;
+$$;
+
+revoke execute on function decidir_proposta(bigint, boolean, text) from public;
+grant execute on function decidir_proposta(bigint, boolean, text) to authenticated;
