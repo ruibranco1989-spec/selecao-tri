@@ -2067,6 +2067,18 @@ function apuramentoDmt(requisitos, estados) {
   return { n1, n2, nivel };
 }
 
+function textoApuramento({ n1, n2, nivel }) {
+  // Folha de um só nível (proposta): sem o outro nível não há apuramento a concluir.
+  if (!n1.total || !n2.total) {
+    const n = n1.total ? n1 : n2;
+    return `Cumpridos: ${n.cumpridos} de ${n.total}.`;
+  }
+  const contagem = `Cumpridos: Nível 1, ${n1.cumpridos} de ${n1.total} · Nível 2, ${n2.cumpridos} de ${n2.total}.`;
+  // A proposta para o Nível 2 só traz marcas desse nível: o Nível 1 completa-se na ficha.
+  if (nivel !== "Nível 2" && n2.cumpridos * 2 > n2.total) return `${contagem} Para o Nível 2 falta completar o Nível 1.`;
+  return `${contagem} Pelas marcas, fica apurado para o ${nivel}.`;
+}
+
 // Com aoAlterar, as marcas ficam só em memória (proposta por enviar); sem ele, gravam-se logo na ficha.
 function folhaDmt(g, requisitos, editavel, aoAlterar) {
   const frag = el("div");
@@ -2078,8 +2090,7 @@ function folhaDmt(g, requisitos, editavel, aoAlterar) {
   const estados = g.marcas.dmt;
   const resumo = el("p", null, "sub");
   const atualizarResumo = () => {
-    const { n1, n2, nivel } = apuramentoDmt(filtrados, estados);
-    resumo.textContent = `Cumpridos: Nível 1, ${n1.cumpridos} de ${n1.total} · Nível 2, ${n2.cumpridos} de ${n2.total}. Pelas marcas, fica apurado para o ${nivel}.`;
+    resumo.textContent = textoApuramento(apuramentoDmt(filtrados, estados));
   };
   atualizarResumo();
   frag.append(resumo);
@@ -6595,7 +6606,7 @@ function detalhesProposta(p) {
       frag.append(cartaoEssenciais(res, { sugestao: p.estado === "pendente" }));
     }
     const dmt = (p.modalidades ?? []).find((m) => m.modalidade === "DMT");
-    if (dmt?.requisitos) frag.append(detalhesDmtProposta(p.genero, dmt));
+    if (dmt?.requisitos && (dmt.nivel !== "Nível 0" || Object.keys(dmt.requisitos).length)) frag.append(detalhesDmtProposta(p.genero, dmt));
     if (p.avaliacao_tecnica) frag.append(detalhesTecnicosProposta(p.avaliacao_tecnica));
   }
   return frag;
@@ -6605,9 +6616,9 @@ function detalhesProposta(p) {
 function detalhesDmtProposta(genero, dmt) {
   const marcas = new Map(Object.entries(dmt.requisitos).map(([id, estado]) => [Number(id), estado]));
   const det = el("details", null, "proposta-tecnica");
-  det.append(el("summary", "Requisitos do DMT por nível"));
+  det.append(el("summary", `Requisitos do DMT${dmt.nivel ? ` · ${dmt.nivel}` : ""}`));
   det.append(el("p", "X = cumprido · A = em aprendizagem", "sub"));
-  det.append(folhaDmt({ genero, marcas: { dmt: marcas } }, requisitosDmt.filter((r) => r.escalao === dmt.escalao), false));
+  det.append(folhaDmt({ genero, marcas: { dmt: marcas } }, requisitosDmt.filter((r) => r.escalao === dmt.escalao && (r.nivel === dmt.nivel || marcas.has(r.id))), false));
   return det;
 }
 
@@ -6716,17 +6727,19 @@ function cartaoNovoGinasta() {
     }
   });
 
-  // Requisitos do DMT: os do escalão e género escolhidos, por nível. As marcas guardam-se por requisito.
+  // Requisitos do DMT: só os do escalão, género e nível escolhidos. As marcas guardam-se por requisito.
   const linhaDmt = linhasMod.find((l) => l.codigo === "DMT");
   const marcasDmt = new Map();
   const folhaRequisitos = el("div");
-  const requisitosEscolhidos = () => requisitosDmt.filter((r) => r.escalao === linhaDmt?.sel.value && r.genero === selGenero.value);
+  const requisitosEscolhidos = () => requisitosDmt.filter((r) => r.escalao === linhaDmt?.sel.value && r.genero === selGenero.value && r.nivel === linhaDmt.selNivel.value);
   const desenharRequisitos = () => {
     folhaRequisitos.replaceChildren();
     if (!linhaDmt?.chk.checked) return;
-    folhaRequisitos.append(el("h4", "Requisitos do DMT por nível"));
-    if (!selGenero.value) {
-      folhaRequisitos.append(el("p", "Escolhe o género para veres os requisitos.", "sub"));
+    const nivel = linhaDmt.selNivel.value;
+    if (nivel === "Nível 0") return; // sem requisitos a assinalar
+    folhaRequisitos.append(el("h4", "Requisitos do DMT"));
+    if (!selGenero.value || !nivel) {
+      folhaRequisitos.append(el("p", "Escolhe o género e o nível proposto para veres os requisitos.", "sub"));
       return;
     }
     folhaRequisitos.append(el("p", "Marca os que o ginasta já cumpre. X = cumprido · A = em aprendizagem", "sub"));
@@ -6738,6 +6751,7 @@ function cartaoNovoGinasta() {
   if (linhaDmt) {
     linhaDmt.chk.addEventListener("change", desenharRequisitos);
     linhaDmt.sel.addEventListener("change", desenharRequisitos);
+    linhaDmt.selNivel.addEventListener("change", desenharRequisitos);
     selGenero.addEventListener("change", desenharRequisitos);
   }
 
