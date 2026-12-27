@@ -1121,6 +1121,8 @@ function el(tag, texto, classe) {
 const fmtPont = (n) =>
   Number(n).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+const dataHora = (iso) => new Date(iso).toLocaleString("pt-PT", { dateStyle: "short", timeStyle: "short" });
+
 const dataCurta = (iso) => new Date(iso).toLocaleDateString("pt-PT");
 
 const celula = (texto, classe) => ({ texto: texto ?? "—", classe });
@@ -6585,6 +6587,7 @@ function detalhesProposta(p) {
   const frag = el("div");
   frag.append(el("strong", textoProposta(p)));
   frag.append(el("div", `${nomeClube(p.clube)} · enviada em ${dataCurta(p.criado_em)}`, "sub"));
+  if (p.alterado_em) frag.append(el("div", `Alterada pelo clube em ${dataHora(p.alterado_em)}`, "sub"));
   if (p.tipo === "novo_ginasta") {
     const mods = (p.modalidades ?? []).map((m) => `${m.modalidade} (${[m.escalao, m.nivel].filter(Boolean).join(" · ")})`).join(", ");
     frag.append(el("div", `${p.genero} · nascido(a) em ${dataCurta(p.data_nascimento)} · ${mods}`, "sub"));
@@ -6651,9 +6654,10 @@ function ligarNomes(inNome, inPrimeiro, inUltimo) {
   });
 }
 
-function cartaoNovoGinasta() {
-  const c = cartao(el("strong", "Propor novo ginasta"));
-  c.append(el("p", "Fica pendente até o selecionador o confirmar.", "sub"));
+// Sem proposta: formulário para propor. Com uma proposta pendente: o mesmo formulário, preenchido, para a alterar.
+function cartaoNovoGinasta(proposta = null, { aoGuardar, aoCancelar } = {}) {
+  const c = cartao(el("strong", proposta ? `Alterar proposta: ${proposta.nome}` : "Propor novo ginasta"));
+  c.append(el("p", proposta ? "Podes alterar até o selecionador decidir." : "Fica pendente até o selecionador o confirmar.", "sub"));
 
   const form = el("form", null, "form-ginasta");
   const inNome = el("input");
@@ -6739,7 +6743,8 @@ function cartaoNovoGinasta() {
     if (nivel === "Nível 0") return; // sem requisitos a assinalar
     folhaRequisitos.append(el("h4", "Requisitos do DMT"));
     if (!selGenero.value || !nivel) {
-      folhaRequisitos.append(el("p", "Escolhe o género e o nível proposto para veres os requisitos.", "sub"));
+      const falta = selGenero.value ? "o nível proposto" : nivel ? "o género, no início do formulário" : "o género, no início do formulário, e o nível proposto";
+      folhaRequisitos.append(el("p", `Para veres os requisitos, falta escolher ${falta}.`, "sub"));
       return;
     }
     folhaRequisitos.append(el("p", "Marca os que o ginasta já cumpre. X = cumprido · A = em aprendizagem", "sub"));
@@ -6755,7 +6760,37 @@ function cartaoNovoGinasta() {
     selGenero.addEventListener("change", desenharRequisitos);
   }
 
-  const btn = el("button", "Enviar proposta");
+  if (proposta) {
+    inNome.value = proposta.nome ?? "";
+    inNome.dispatchEvent(new Event("input"));
+    if (proposta.primeiro_nome) inPrimeiro.value = proposta.primeiro_nome;
+    if (proposta.ultimo_nome) inUltimo.value = proposta.ultimo_nome;
+    selGenero.value = proposta.genero ?? "";
+    inNasc.value = proposta.data_nascimento ?? "";
+    inNasc.dispatchEvent(new Event("change"));
+    inFiliado.value = proposta.numero_filiado ?? "";
+    inLicenca.value = proposta.licenca_fig ?? "";
+    inInicio.value = proposta.inicio_modalidade ?? "";
+    inCmgi.value = proposta.participacoes_cmgi ?? "";
+    inCe.value = proposta.participacoes_ce ?? "";
+    inCm.value = proposta.participacoes_cm ?? "";
+    taObs.value = proposta.observacoes ?? "";
+    for (const m of proposta.modalidades ?? []) {
+      const l = linhasMod.find((x) => x.codigo === m.modalidade);
+      if (!l) continue;
+      l.chk.checked = true;
+      l.sel.disabled = false;
+      if ([...l.sel.options].some((o) => o.value === m.escalao)) l.sel.value = m.escalao;
+      if (l.selNivel) {
+        l.selNivel.disabled = false;
+        l.selNivel.value = m.nivel ?? "";
+        for (const [id, estado] of Object.entries(m.requisitos ?? {})) marcasDmt.set(Number(id), estado);
+      }
+    }
+    desenharRequisitos();
+  }
+
+  const btn = el("button", proposta ? "Guardar alterações" : "Enviar proposta");
   btn.type = "submit";
   btn.style.marginTop = "12px";
   const msg = el("div", null, "msg");
@@ -6766,10 +6801,12 @@ function cartaoNovoGinasta() {
     return w;
   };
   // Folha técnica: obrigatória. Todos os elementos com A, B ou C.
-  const folha = folhaTecnica(elementosTecnicos, new Map(), { editar: true, prefixo: "tec-proposta" });
+  const marcasEnviadas = new Map(Object.entries(proposta?.avaliacao_tecnica?.marcas ?? {}).map(([id, m]) => [Number(id), m]));
+  const folha = folhaTecnica(elementosTecnicos, marcasEnviadas, { editar: true, prefixo: proposta ? `tec-proposta-${proposta.id}` : "tec-proposta" });
   const msgTecnica = el("div", null, "msg");
   const taTecnica = el("textarea");
   taTecnica.rows = 2;
+  taTecnica.value = proposta?.avaliacao_tecnica?.observacoes ?? "";
   const blocoTecnico = el("div", null, "largo");
   blocoTecnico.append(el("h4", "Folha técnica"), legendaTecnica(), folha.elemento, campo("Observações técnicas (opcional)", taTecnica), msgTecnica);
   if (!elementosTecnicos.length) {
@@ -6797,10 +6834,20 @@ function cartaoNovoGinasta() {
     folhaRequisitos,
     celula("Observações (opcional)", taObs, "largo"),
     blocoTecnico,
-    celula("Foto (opcional)", inFoto, "c6"),
+    celula(proposta?.foto_path ? "Foto (sem escolher outra, fica a atual)" : "Foto (opcional)", inFoto, "c6"),
     btn,
     msg,
   );
+  if (proposta) {
+    const cancelar = el("button", "Cancelar", "secundario");
+    cancelar.type = "button";
+    cancelar.style.marginTop = "12px";
+    cancelar.addEventListener("click", aoCancelar);
+    const botoes = el("div", null, "nivel-linha c6");
+    botoes.style.justifySelf = "end";
+    btn.replaceWith(botoes);
+    botoes.append(cancelar, btn);
+  }
 
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -6876,9 +6923,7 @@ function cartaoNovoGinasta() {
       }
       foto_path = caminho;
     }
-    const { error } = await sb.from("propostas").insert({
-      tipo: "novo_ginasta",
-      clube: perfil.clube,
+    const dados = {
       nome: inNome.value.trim(),
       genero: selGenero.value,
       data_nascimento: inNasc.value,
@@ -6894,13 +6939,18 @@ function cartaoNovoGinasta() {
       participacoes_ce: ce,
       participacoes_cm: cm,
       avaliacao_tecnica: { observacoes: taTecnica.value.trim() || null, marcas: marcasTecnicas },
-    });
+    };
+    const { error } = proposta
+      ? await sb.rpc("alterar_proposta", { p_id: proposta.id, p_dados: dados })
+      : await sb.from("propostas").insert({ tipo: "novo_ginasta", clube: perfil.clube, ...dados });
     btn.disabled = false;
     if (error) {
-      msg.textContent = "Não foi possível enviar a proposta.";
+      msg.textContent = !proposta ? "Não foi possível enviar a proposta."
+        : error.code === "P0001" ? error.message : "Não foi possível guardar as alterações.";
       msg.classList.add("erro");
       return;
     }
+    if (proposta) return aoGuardar();
     await carregarPropostas();
     avisoPropostas("Proposta enviada. Fica pendente até o selecionador a confirmar.");
   });
@@ -6914,11 +6964,36 @@ function desenharPropostasClube(props) {
   seccao.append(cartaoNovoGinasta());
   seccao.append(el("h3", "As minhas propostas"));
   if (props.length === 0) seccao.append(el("p", "Ainda não enviaste propostas.", "vazio"));
-  for (const p of props) {
-    const linha = el("div", null, "proposta-linha");
-    linha.append(detalhesProposta(p), estadoProposta(p));
-    seccao.append(cartao(linha));
-  }
+  for (const p of props) seccao.append(cartaoPropostaClube(p));
+}
+
+// Proposta do clube. Enquanto está pendente, a de novo ginasta pode alterar-se no próprio lugar,
+// sem recarregar o ecrã (para não perder uma proposta nova a meio).
+function cartaoPropostaClube(p, aviso) {
+  const linha = el("div", null, "proposta-linha");
+  linha.append(detalhesProposta(p), estadoProposta(p));
+  const c = cartao(linha);
+  if (aviso) c.append(el("div", aviso, "msg ok"));
+  if (p.tipo !== "novo_ginasta" || p.estado !== "pendente") return c;
+  const bAlterar = el("button", "Alterar", "secundario");
+  bAlterar.type = "button";
+  bAlterar.style.marginTop = "8px";
+  bAlterar.addEventListener("click", () => {
+    const edicao = cartaoNovoGinasta(p, {
+      aoCancelar: () => edicao.replaceWith(c),
+      aoGuardar: async () => {
+        const { data } = await sb.from("propostas").select("*, ginastas(nome)").eq("id", p.id).maybeSingle();
+        if (!data) return carregarPropostas();
+        const novo = cartaoPropostaClube(data, "Alterações guardadas.");
+        edicao.replaceWith(novo);
+        novo.scrollIntoView?.({ block: "center" });
+      },
+    });
+    c.replaceWith(edicao);
+    edicao.scrollIntoView?.({ block: "start" });
+  });
+  c.append(bAlterar);
+  return c;
 }
 
 function cartaoDecisao(p) {
@@ -6939,10 +7014,10 @@ function cartaoDecisao(p) {
   botoes.style.marginTop = "8px";
   const bA = el("button", "Aceitar");
   bA.type = "button";
-  bA.addEventListener("click", () => decidir(p.id, true, null));
+  bA.addEventListener("click", () => decidir(p, true, null));
   const bR = el("button", "Recusar", "secundario");
   bR.type = "button";
-  bR.addEventListener("click", () => decidir(p.id, false, motivo.value));
+  bR.addEventListener("click", () => decidir(p, false, motivo.value));
   botoes.append(bA, bR);
   c.append(motivo, botoes);
   return c;
@@ -7025,7 +7100,15 @@ function desenharPropostasAdmin(props, pedidos) {
   }
 }
 
-async function decidir(id, aceitar, motivo) {
+async function decidir(p, aceitar, motivo) {
+  // O clube pode ter alterado a proposta depois de este ecrã abrir: primeiro mostra-se a versão nova.
+  const { data: atual } = await sb.from("propostas").select("alterado_em").eq("id", p.id).maybeSingle();
+  if (atual && (atual.alterado_em ?? null) !== (p.alterado_em ?? null)) {
+    await carregarPropostas();
+    avisoPropostas(`O clube alterou a proposta de ${p.nome} entretanto. Vê a nova versão antes de decidires.`, true);
+    return;
+  }
+  const id = p.id;
   const { error } = await sb.rpc("decidir_proposta", { p_id: id, p_aceitar: aceitar, p_motivo: motivo || null });
   await carregarPropostas();
   if (error) avisoPropostas(error.message, true);
