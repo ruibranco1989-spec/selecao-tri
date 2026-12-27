@@ -369,6 +369,53 @@
   tr:last-child td { border-bottom: 0; }
   .estado-dns { color: var(--muted); font-style: italic; }
 
+  /* Detalhe de um resultado (rotinas) */
+  tr.com-detalhe { cursor: pointer; }
+  tr.com-detalhe:hover td { background: var(--brand-soft); }
+  .ver-detalhe {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .ver-detalhe:hover { background: none; color: var(--brand); }
+  #dialogo-resultado { width: min(560px, 94vw); }
+  #resultado-prova { margin: 0; font-size: 1.1rem; }
+  #resultado-corpo { padding: 16px 24px 24px; }
+  .resultado-total { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .resultado-total strong { font-size: 1.5rem; }
+  .resultado-lugar {
+    background: var(--brand);
+    color: #fff;
+    border-radius: 999px;
+    padding: 4px 14px;
+    font-size: .92rem;
+  }
+  .rotina-titulo {
+    margin: 18px 0 8px;
+    font-size: .84rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+  }
+  .rotina { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+  .rotina > div { border: 1px solid var(--line-forte); border-radius: var(--raio-pequeno); padding: 8px 10px; }
+  .rotina dt { font-size: .78rem; color: var(--muted); }
+  .rotina dd { margin: 2px 0 0; font-size: 1.1rem; font-weight: 700; }
+  .rotina .rotina-nota { background: var(--brand); border-color: var(--brand); }
+  .rotina .rotina-nota dt, .rotina .rotina-nota dd { color: #fff; }
+  .resultado-aviso { margin: 14px 0 0; }
+  @media (max-width: 480px) {
+    #resultado-corpo { padding: 14px 16px 18px; }
+    .rotina { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .rotina.sem-voo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
   /* Propostas */
   #ecra-propostas > h3 {
     font-size: .74rem;
@@ -1064,6 +1111,17 @@ button.ligacao:hover { background: none; color: #1a1760; }
   <div id="ficha-corpo" class="ficha-corpo"></div>
 </dialog>
 
+<dialog id="dialogo-resultado" aria-labelledby="resultado-prova">
+  <div class="ficha-cab">
+    <div>
+      <h2 id="resultado-prova"></h2>
+      <div id="resultado-categoria" class="sub"></div>
+    </div>
+    <button id="resultado-fechar" type="button" class="secundario">Fechar</button>
+  </div>
+  <div id="resultado-corpo"></div>
+</dialog>
+
 <dialog id="dialogo-evento">
   <form id="form-evento">
     <h2 id="evento-titulo" class="titulo-login">Novo evento</h2>
@@ -1160,6 +1218,72 @@ function tabela(cabecalhos, linhas) {
   const wrap = el("div");
   wrap.style.overflowX = "auto";
   wrap.append(t);
+  return wrap;
+}
+
+// Detalhe de um resultado. resultados.rotinas é uma lista, uma entrada por rotina:
+// e = execução, d = dificuldade, h = deslocamento horizontal, t = tempo de voo,
+// p = penalização, n = nota. No DMT não há h nem t; no TRI vêm a null se não foram medidos.
+const fmtParcela = (n, max = 2) =>
+  n == null ? "—" : Number(n).toLocaleString("pt-PT", { minimumFractionDigits: 1, maximumFractionDigits: max });
+
+function blocoRotina(rotina, modalidade) {
+  const tri = modalidade === "TRI";
+  const parcelas = [
+    ["Execução", fmtParcela(rotina.e)],
+    ["Dificuldade", fmtParcela(rotina.d)],
+    ...(tri ? [
+      ["Desl. horizontal", fmtParcela(rotina.h)],
+      ["Tempo de voo", fmtParcela(rotina.t, 3)],
+    ] : []),
+    ["Penalização", rotina.p ? fmtParcela(rotina.p) : "0"],
+    ["Nota", fmtPont(rotina.n), "rotina-nota"],
+  ];
+  const lista = el("dl", null, tri ? "rotina" : "rotina sem-voo");
+  for (const [nome, valor, classe] of parcelas) {
+    const caixa = el("div", null, classe);
+    caixa.append(el("dt", nome), el("dd", valor));
+    lista.append(caixa);
+  }
+  return lista;
+}
+
+function abrirResultado(r) {
+  $("resultado-prova").textContent = r.evento;
+  $("resultado-categoria").textContent = [
+    r.modalidade === "TRI" ? "Trampolim individual" : "Duplo mini-trampolim", r.categoria, r.fase,
+  ].filter(Boolean).join(" · ");
+  const total = el("div", null, "resultado-total");
+  total.append(el("strong", fmtPont(r.pontuacao)));
+  if (r.classificacao != null) {
+    total.append(el("span", `${r.classificacao}.º de ${r.participantes ?? "?"}`, "resultado-lugar"));
+  }
+  const corpo = $("resultado-corpo");
+  corpo.replaceChildren(total);
+  r.rotinas.forEach((rotina, i) => {
+    corpo.append(el("h3", `${i + 1}.ª rotina`, "rotina-titulo"), blocoRotina(rotina, r.modalidade));
+  });
+  // Há provas em que as rotinas não se somam: conta só a melhor.
+  const notas = r.rotinas.map((x) => Number(x.n));
+  if (notas.length > 1 && Math.abs(Math.max(...notas) - r.pontuacao) < 0.011) {
+    corpo.append(el("p", "Nesta prova contou só a melhor rotina.", "sub resultado-aviso"));
+  }
+  $("dialogo-resultado").showModal();
+}
+
+// Tabela de resultados em que as linhas com rotinas abrem o detalhe.
+function tabelaResultados(cabecalhos, resultados, linha) {
+  const wrap = tabela(cabecalhos, resultados.map(linha));
+  wrap.querySelectorAll("tbody tr").forEach((tr, i) => {
+    const r = resultados[i];
+    if (!r.rotinas?.length) return;
+    const botao = el("button", r.evento, "ver-detalhe");
+    botao.type = "button";
+    botao.title = "Ver o detalhe";
+    tr.cells[0].replaceChildren(botao);
+    tr.classList.add("com-detalhe");
+    tr.addEventListener("click", () => abrirResultado(r)); // o clique no botão também chega aqui
+  });
   return wrap;
 }
 
@@ -2677,9 +2801,10 @@ function preencherFicha(g, insc, requisitos, aviso) {
     .sort((a, b) => a.evento.localeCompare(b.evento, "pt"));
   corpo.append(el("h3", "1.ª divisão 2026"));
   if (divisao.length) {
-    corpo.append(tabela(
+    corpo.append(tabelaResultados(
       ["Evento", "Categoria", "Resultado", "Observações"],
-      divisao.map((r) => [celula(r.evento), celula(r.categoria), resultadoCelula(r), celula(r.observacoes)]),
+      divisao,
+      (r) => [celula(r.evento), celula(r.categoria), resultadoCelula(r), celula(r.observacoes)],
     ));
   } else {
     corpo.append(el("p", "Sem resultados registados.", "vazio"));
@@ -2690,16 +2815,17 @@ function preencherFicha(g, insc, requisitos, aviso) {
     .sort((a, b) => a.evento.localeCompare(b.evento, "pt") || faseOrdem(a.fase) - faseOrdem(b.fase));
   corpo.append(el("h3", "Outras provas"));
   if (externas.length) {
-    corpo.append(tabela(
+    corpo.append(tabelaResultados(
       ["Prova", "Categoria", "Fase", "Classificação", "Resultado", "Representação"],
-      externas.map((r) => [
+      externas,
+      (r) => [
         celula(r.evento),
         celula(r.categoria),
         celula(r.fase),
         celula(r.classificacao != null ? `${r.classificacao}.º de ${r.participantes ?? "?"}` : null),
         resultadoCelula(r),
         celula(r.representacao),
-      ]),
+      ],
     ));
   } else {
     corpo.append(el("p", "Sem resultados registados.", "vazio"));
@@ -7195,6 +7321,7 @@ async function pedirRetirada(i, btn) {
 }
 
 $("fechar").addEventListener("click", () => $("ficha").close());
+$("resultado-fechar").addEventListener("click", () => $("dialogo-resultado").close());
 $("ficha").addEventListener("close", () => {
   if (clubeAtivo && (vista === "inscricoes" || vista === "geral")) selecionarClube(clubeAtivo);
 });
