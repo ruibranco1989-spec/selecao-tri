@@ -24,16 +24,21 @@ update requisitos set alternativa = '821 ou 803'
 -- Sem fase indicada no regulamento: basta cumprir o elemento, em qualquer momento
 update requisitos set momento = 'qualquer', observacao = null
   where modalidade = 'DMT' and momento = 'não indicado';
-update requisitos set observacao = 'ou 831 agrupado (alternativas)'
+update requisitos set observacao = 'ou 831 engrupado (alternativas)'
   where modalidade = 'DMT' and escalao = 'Júnior' and genero = 'Masculino' and nivel = 'Nível 1' and codigo = '822';
 
 -- Posições que não coincidiam com o regulamento
-update requisitos set posicoes = 'agrupado ou encarpado'
+update requisitos set posicoes = 'engrupado ou encarpado'
   where modalidade = 'DMT' and escalao = 'Iniciado' and genero = 'Feminino' and nivel = 'Nível 2' and codigo = '801';
-update requisitos set posicoes = 'agrupado ou empranchado'
+update requisitos set posicoes = 'engrupado ou empranchado'
   where modalidade = 'DMT' and escalao = 'Sénior' and genero = 'Feminino' and nivel = 'Nível 2' and codigo = '822';
-update requisitos set posicoes = 'agrupado ou encarpado'
+update requisitos set posicoes = 'engrupado ou encarpado'
   where modalidade = 'DMT' and escalao = 'Sénior' and genero = 'Masculino' and nivel = 'Nível 2' and codigo = '12001';
+
+-- O termo usado é «engrupado»
+update requisitos set posicoes = replace(posicoes, 'agrupado', 'engrupado'),
+                      observacao = replace(observacao, 'agrupado', 'engrupado')
+  where modalidade = 'DMT' and (posicoes like '%agrupado%' or observacao like '%agrupado%');
 
 -- 3. Aceitar a proposta leva o nível e os requisitos para a ficha
 create or replace function decidir_proposta(p_id bigint, p_aceitar boolean, p_motivo text default null)
