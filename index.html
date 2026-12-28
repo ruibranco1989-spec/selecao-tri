@@ -6569,7 +6569,7 @@ async function carregarRankings() {
     ecra.replaceChildren(el("h2", "Rankings"), el("p", "Não foi possível carregar os rankings.", "erro"));
     return;
   }
-  const linhas = data ?? [];
+  const linhas = (data ?? []).map((l) => ({ ...l, nome: primeiroEUltimoNome(l.nome), nomeCompleto: l.nome }));
   const comGinastas = new Set(linhas.map((l) => l.escalao));
   dadosRanking = {
     linhas,
@@ -6644,6 +6644,12 @@ function botaoDetalheMarca(texto, l, titulo) {
   return b;
 }
 
+// Nos rankings, o ginasta aparece só com o primeiro e o último nome. O nome completo fica ao passar o rato.
+const primeiroEUltimoNome = (nome) => {
+  const partes = nome.trim().split(/\s+/);
+  return partes.length > 2 ? `${partes[0]} ${partes.at(-1)}` : partes.join(" ");
+};
+
 // Nome curto da prova, para caber por baixo da marca. O nome completo fica ao passar o rato.
 const nomeCurtoProva = (evento) => evento
   .replace(/^\d+\.ª\s+/, "")
@@ -6702,6 +6708,7 @@ function conteudoTodasAsMarcas(redesenhar) {
     if (i === 0 || valorDe(g) !== valorDe(lista[i - 1])) lugar = i + 1; // marcas iguais, mesmo lugar
     const tr = el("tr", null, ehClube() && g.clube === perfil.clube ? "do-clube" : "");
     const nome = el("td");
+    nome.title = g.nomeCompleto;
     nome.append(el("strong", g.nome));
     if (!escalao) nome.append(el("div", g.escalao, "sub"));
     tr.append(el("td", g.marcas[ordem] ? `${lugar}.º` : "—", "lugar"), nome, el("td", g.clube));
@@ -6767,6 +6774,7 @@ function conteudoRanking() {
     if (i === 0 || Number(l.valor) !== Number(comMarca[i - 1].valor)) lugar = i + 1; // marcas iguais, mesmo lugar
     const tr = el("tr", null, ehClube() && l.clube === perfil.clube ? "do-clube" : "");
     const nome = el("td");
+    nome.title = l.nomeCompleto;
     nome.append(el("strong", l.nome));
     if (!escalao) nome.append(el("div", l.escalao, "sub"));
     const prova = el("td");
