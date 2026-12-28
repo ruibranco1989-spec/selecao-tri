@@ -6562,7 +6562,10 @@ const REGRA_COMPARAVEIS = {
   TRI: "Só contam provas em que a Q1 soma as duas rotinas e tem tempo de voo. Em 2026 ficam de fora a Taça de Portugal e o Coimbra Gymfest 17+ (conta só a melhor rotina) e o Territorial da AGDL (sem tempo de voo).",
   DMT: "Contam todas as provas em que a Q1 soma as duas rotinas. Em 2026 foram todas.",
 };
-const REGRA_GERAL = "Cada ginasta aparece no escalão em que está inscrito. Marcas iguais ficam no mesmo lugar.";
+const REGRA_GERAL = {
+  TRI: "Cada ginasta aparece no escalão em que está inscrito. Marcas iguais ficam no mesmo lugar.",
+  DMT: "Cada ginasta aparece no escalão em que está inscrito. Marcas iguais ficam no mesmo lugar, exceto no Ranking geral, que tem desempate.",
+};
 const SO_QUEM_CHEGOU = "Só aparece quem lá chegou.";
 const REGRAS_RANKING = {
   S3: [
@@ -6836,7 +6839,7 @@ function conteudoTodasAsMarcas(redesenhar) {
     caixa,
     caixaRegras("Regras de cada ranking", regras, listaRegras([
       `Ranking geral, Q1 e rotinas 1 e 2: ${REGRA_COMPARAVEIS[modalidade].charAt(0).toLowerCase()}${REGRA_COMPARAVEIS[modalidade].slice(1)}`,
-      REGRA_GERAL,
+      REGRA_GERAL[modalidade],
     ])),
   ];
 }
@@ -6853,7 +6856,7 @@ function conteudoRanking() {
   const partes = [caixaRegras(`Regras: ${nomeRanking}`, listaRegras([
     ...regrasDoRanking(chave, modalidade),
     ...(SO_COMPARAVEIS.includes(chave) ? [REGRA_COMPARAVEIS[modalidade]] : []),
-    REGRA_GERAL,
+    REGRA_GERAL[modalidade],
   ]))];
 
   if (!comMarca.length) {
