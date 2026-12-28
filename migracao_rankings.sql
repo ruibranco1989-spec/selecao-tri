@@ -5,10 +5,14 @@
 -- Cálculo: os resultados vêm da tabela resultados (coluna rotinas), por isso atualiza-se sozinho.
 -- Pode correr-se mais do que uma vez.
 --
--- Chaves: Q1 (soma das duas rotinas), R1 e R2 (melhor 1.ª e 2.ª rotina), Q2, F1 (final), F2 (Final 2 do DMT),
+-- Chaves: S3 (ranking geral: soma das 3 melhores Q1, no máximo uma por prova), Q1 (soma das duas rotinas), R1 e R2 (melhor 1.ª e 2.ª rotina), Q2, F1 (final), F2 (Final 2 do DMT),
 --   D (dificuldade), T (tempo de voo), H (deslocamento horizontal), E (execução), P (pontos por classificação).
--- Q1, R1 e R2 só contam provas em que as duas rotinas somam e, no TRI, com tempo de voo medido:
+-- S3, Q1, R1 e R2 só contam provas em que as duas rotinas somam e, no TRI, com tempo de voo medido:
 --   na Taça de Portugal, por exemplo, conta só a melhor rotina, e as notas não se comparam.
+-- S3: quem tem menos de 3 provas soma as que tem.
+--   Em evento vai uma linha por prova: «85,11 Nome da prova»; em P, «85,5 7.º/71 Nome da prova».
+--   S3D e S3T (só no DMT) desempatam: a maior dificuldade numa rotina das provas somadas e, depois, a soma
+--   das dificuldades dessas provas.
 -- P = 100 × (participantes − lugar + 1) ÷ (participantes + 5), somando as 3 melhores provas. O lugar é o
 --   da última fase a que o ginasta chegou; os participantes são os da qualificação.
 
@@ -71,6 +75,18 @@ language sql stable security definer set search_path = public as $$
              order by (l.total - l.lugar + 1)::numeric / (l.total + 5) desc, l.evento) n
     from lugares l
   ),
+  -- As melhores Q1 de cada ginasta, uma por prova
+  q1_provas as (
+    select x.*, row_number() over (partition by x.ginasta_id
+             order by x.pontuacao desc, x.d_max desc nulls last, x.d_soma desc nulls last, x.evento) n
+    from (
+      select distinct on (r.ginasta_id, r.evento) r.ginasta_id, r.evento, r.pontuacao, d.d_max, d.d_soma
+      from res r
+      join somadas s on s.id = r.id
+      cross join lateral (select max(rot.d) d_max, sum(rot.d) d_soma from rot where rot.id = r.id) d
+      order by r.ginasta_id, r.evento, r.pontuacao desc, d.d_max desc nulls last, d.d_soma desc nulls last
+    ) x
+  ),
   marcas as (
     select r.ginasta_id, 'Q1' chave, r.pontuacao valor, r.evento, r.id resultado_id from res r join somadas s on s.id = r.id
     union all
@@ -97,10 +113,23 @@ language sql stable security definer set search_path = public as $$
     select * from melhores
     union all
     select p.ginasta_id, 'P', round(sum(p.valor), 1),
-           string_agg(p.lugar || '.º/' || p.total, ' + ' order by p.n), null
+           string_agg(replace(round(p.valor, 1)::text, '.', ',') || ' ' || p.lugar || '.º/' || p.total || ' ' || p.evento, E'\n' order by p.n), null
     from pontos p
     where p.n <= 3
     group by p.ginasta_id
+    union all
+    select q.ginasta_id, 'S3', sum(q.pontuacao),
+           string_agg(replace(round(q.pontuacao, 2)::text, '.', ',') || ' ' || q.evento, E'\n' order by q.n), null
+    from q1_provas q
+    where q.n <= 3
+    group by q.ginasta_id
+    union all
+    select q.ginasta_id, m.chave, m.valor, null, null
+    from (
+      select ginasta_id, max(d_max) d_max, sum(d_soma) d_soma from q1_provas where n <= 3 group by ginasta_id
+    ) q
+    cross join lateral (values ('S3D', q.d_max), ('S3T', q.d_soma)) m(chave, valor)
+    where p_modalidade = 'DMT' and m.valor is not null
   )
   -- Ginastas sem nenhuma marca saem com chave a null, para a página os poder indicar.
   select a.id, a.nome, a.clube, a.genero, a.escalao, t.chave, t.valor, t.evento, t.resultado_id
