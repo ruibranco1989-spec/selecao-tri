@@ -958,6 +958,20 @@ details.proposta-tecnica > summary, details.tec-historico > summary { cursor: po
   .tabela-ginastas .estado { white-space: normal; max-width: 100%; }
   .tabela-ginastas td:first-child { width: 1%; }
 }
+/* ===== Rankings ===== */
+.filtros-ranking { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 14px 0; }
+.filtros-ranking label { display: block; margin: 0; }
+.filtros-ranking select { width: 100%; margin-top: 4px; }
+.tabela-ranking { border: 0; border-radius: 0; font-size: .95rem; }
+.tabela-ranking th, .tabela-ranking td { padding: 10px 14px; vertical-align: middle; }
+.tabela-ranking .lugar { width: 3rem; font-weight: 700; }
+.tabela-ranking .valor-ranking { text-align: right; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tabela-ranking tr.do-clube td { background: var(--brand-soft); }
+@media (max-width: 640px) {
+  .tabela-ranking { font-size: .9rem; }
+  .tabela-ranking th, .tabela-ranking td { padding: 8px 6px; }
+  .tabela-ranking .lugar { width: 2.2rem; }
+}
 /* ===== Ecrã de entrada (direção B) ===== */
 body.modo-login { background: #fff; }
 body.modo-login > header { display: none; }
@@ -1076,7 +1090,7 @@ button.ligacao:hover { background: none; color: #1a1760; }
       <div id="mensagem" class="card vazio hidden"></div>
       <div id="lista" class="lista-tabela"></div>
       <section id="ecra-propostas" class="hidden"></section>
-      <section id="ecra-placeholder" class="card hidden"></section>
+      <section id="ecra-rankings" class="hidden"></section>
       <section id="ecra-agenda" class="hidden"></section>
       <section id="ecra-utilizadores" class="hidden"></section>
       <section id="ecra-encontros" class="hidden"></section>
@@ -1564,11 +1578,6 @@ const ICONES_MENU = {
   utilizadores: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-6 7-6s6.2 2.4 7 6"/><path d="M18 4.5l1.2 1.2L21.5 3.4"/>',
 };
 
-// Secções ainda sem conteúdo definido
-const PLACEHOLDERS = {
-  rankings: "Rankings",
-};
-
 const ITENS_MENU = [
   { vista: "geral", rotulo: "Geral", icone: "geral" },
   { vista: "propostas", rotulo: "Proposta de ginastas", icone: "propostas" },
@@ -1625,11 +1634,7 @@ function irPara(v) {
   if (v === "encontros") return abrirEncontros();
   if (v === "convocatorias") return abrirConvocatorias();
   if (v === "utilizadores") return abrirUtilizadores();
-  mostrarVista(v);
-  $("ecra-placeholder").replaceChildren(
-    el("h2", PLACEHOLDERS[v]),
-    el("p", "Esta secção está em preparação. O conteúdo será definido em breve.", "vazio"),
-  );
+  if (v === "rankings") return abrirRankings();
 }
 
 function marcarMenu(v) {
@@ -6497,15 +6502,190 @@ async function renderGeral(codigo) {
   lista.append(pagina);
 }
 
-// Geral e modalidades mostram a lista; propostas e as secções em preparação têm ecrã próprio.
+// ---------- Rankings ----------
+// A função rankings() da base de dados dá a melhor marca de cada ginasta aceite em cada ranking.
+// Os clubes veem o ranking completo, mas só abrem o detalhe dos resultados dos seus ginastas.
+
+// chave, nome, explicação, casas decimais e, se for só de uma disciplina, qual
+const RANKINGS = [
+  ["Q1", "Total da Q1", "Rotina 1 + rotina 2 na mesma prova.", 2],
+  ["R1", "Melhor rotina 1", "Melhor nota na rotina 1 da Q1.", 2],
+  ["R2", "Melhor rotina 2", "Melhor nota na rotina 2 da Q1.", 2],
+  ["Q2", "Nota da Q2", "Nota oficial da fase.", 2],
+  ["F1", "Nota da final", "Nota oficial da fase.", 2, "TRI"],
+  ["F1", "Final 1", "Nota oficial da fase.", 2, "DMT"],
+  ["F2", "Final 2", "Nota oficial da fase.", 2, "DMT"],
+  ["D", "Maior dificuldade", "A mais alta numa rotina.", 1],
+  ["T", "Maior tempo de voo", "O mais alto numa rotina.", 3, "TRI"],
+  ["H", "Maior deslocamento horizontal", "O mais alto numa rotina.", 2, "TRI"],
+  ["E", "Melhor execução", "A mais alta numa rotina.", 2],
+  ["P", "Pontos por classificação",
+    "Soma das 3 melhores provas. Em cada uma: 100 × (participantes − lugar + 1) ÷ (participantes + 5).", 1],
+];
+const rankingsDe = (modalidade) => RANKINGS.filter((r) => !r[4] || r[4] === modalidade);
+
+const NOTA_RANKING_TRI = "Não contam provas em que só vale a melhor rotina (como a Taça de Portugal) nem provas sem tempo de voo.";
+
+const filtroRanking = { modalidade: null, escalao: null, genero: "", chave: "Q1" };
+let dadosRanking = { linhas: [], escaloes: [] };
+let pedidoRanking = 0;
+
+async function abrirRankings() {
+  mostrarVista("rankings");
+  if (ehSN()) filtroRanking.modalidade = perfil.modalidade;
+  filtroRanking.modalidade ??= "TRI";
+  await carregarRankings();
+}
+
+async function carregarRankings() {
+  const pedido = ++pedidoRanking;
+  const ecra = $("ecra-rankings");
+  ecra.replaceChildren(el("h2", "Rankings"), el("p", "A carregar…", "vazio"));
+  const { modalidade } = filtroRanking;
+  const [{ data, error }, { data: escaloes }] = await Promise.all([
+    sb.rpc("rankings", { p_modalidade: modalidade }),
+    sb.from("escaloes").select("nome, idade_min").eq("modalidade", modalidade),
+  ]);
+  if (pedido !== pedidoRanking || vista !== "rankings") return; // entretanto mudou de disciplina ou de ecrã
+  if (error) {
+    ecra.replaceChildren(el("h2", "Rankings"), el("p", "Não foi possível carregar os rankings.", "erro"));
+    return;
+  }
+  const linhas = data ?? [];
+  const comGinastas = new Set(linhas.map((l) => l.escalao));
+  dadosRanking = {
+    linhas,
+    escaloes: (escaloes ?? [])
+      .filter((e) => comGinastas.has(e.nome))
+      .sort((a, b) => (a.idade_min ?? 0) - (b.idade_min ?? 0) || Number(ehElite(a.nome)) - Number(ehElite(b.nome)))
+      .map((e) => e.nome),
+  };
+  if (filtroRanking.escalao !== "" && !dadosRanking.escaloes.includes(filtroRanking.escalao)) {
+    filtroRanking.escalao = dadosRanking.escaloes[0] ?? "";
+  }
+  if (!rankingsDe(modalidade).some(([chave]) => chave === filtroRanking.chave)) filtroRanking.chave = "Q1";
+  desenharRankings();
+}
+
+function seletorRanking(rotulo, campoFiltro, opcoes, aoMudar) {
+  const caixa = el("label", rotulo);
+  const s = el("select");
+  for (const [valor, texto] of opcoes) {
+    const o = el("option", texto);
+    o.value = valor;
+    s.append(o);
+  }
+  s.value = filtroRanking[campoFiltro];
+  s.addEventListener("change", () => {
+    filtroRanking[campoFiltro] = s.value;
+    aoMudar();
+  });
+  caixa.append(s);
+  return caixa;
+}
+
+function desenharRankings() {
+  const { modalidade } = filtroRanking;
+  const tabelaRanking = el("div");
+  const redesenhar = () => tabelaRanking.replaceChildren(...conteudoRanking());
+  const filtros = el("div", null, "filtros-ranking");
+  if (!ehSN()) {
+    filtros.append(seletorRanking("Disciplina", "modalidade", [["TRI", "Trampolim"], ["DMT", "DMT"]], carregarRankings));
+  }
+  filtros.append(
+    seletorRanking("Escalão", "escalao", [...dadosRanking.escaloes.map((e) => [e, e]), ["", "Todos"]], redesenhar),
+    seletorRanking("Género", "genero", [["", "Todos"], ["Feminino", "Feminino"], ["Masculino", "Masculino"]], redesenhar),
+    seletorRanking("Ranking", "chave", rankingsDe(modalidade).map(([chave, nome]) => [chave, nome]), redesenhar),
+  );
+  redesenhar();
+  $("ecra-rankings").replaceChildren(
+    el("h2", "Rankings"),
+    el("p", `${nomeModalidade(modalidade)} · resultados de 2026 dos ginastas aceites.`, "sub"),
+    filtros,
+    tabelaRanking,
+  );
+}
+
+function conteudoRanking() {
+  const { modalidade, escalao, genero, chave } = filtroRanking;
+  const [, , explicacao, casas] = rankingsDe(modalidade).find((r) => r[0] === chave);
+  const pontos = chave === "P";
+  const filtradas = dadosRanking.linhas.filter((l) => (!escalao || l.escalao === escalao) && (!genero || l.genero === genero));
+  const comMarca = filtradas
+    .filter((l) => l.chave === chave)
+    .sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome, "pt"));
+  const nota = modalidade === "TRI" && ["Q1", "R1", "R2"].includes(chave) ? ` ${NOTA_RANKING_TRI}` : "";
+  const partes = [el("p", explicacao + nota, "sub")];
+
+  if (!comMarca.length) {
+    partes.push(el("p", "Ainda não há resultados para este ranking.", "vazio"));
+    return partes;
+  }
+
+  const t = el("table", null, "tabela-ranking");
+  const cabeca = el("tr");
+  for (const [nome, classe] of [["", "lugar"], ["Ginasta", ""], ["Clube", ""], [pontos ? "Pontos" : "Marca", "valor-ranking"], [pontos ? "Lugares" : "Prova", ""]]) {
+    const th = el("th", nome, classe);
+    th.scope = "col";
+    cabeca.append(th);
+  }
+  const corpo = el("tbody");
+  let lugar = 0;
+  comMarca.forEach((l, i) => {
+    if (i === 0 || Number(l.valor) !== Number(comMarca[i - 1].valor)) lugar = i + 1; // marcas iguais, mesmo lugar
+    const tr = el("tr", null, ehClube() && l.clube === perfil.clube ? "do-clube" : "");
+    const nome = el("td");
+    nome.append(el("strong", l.nome));
+    if (!escalao) nome.append(el("div", l.escalao, "sub"));
+    const prova = el("td");
+    if (l.resultado_id && (!ehClube() || l.clube === perfil.clube)) {
+      const b = el("button", l.evento, "ver-detalhe");
+      b.type = "button";
+      b.title = "Ver o detalhe";
+      b.addEventListener("click", () => abrirResultadoDoRanking(l.resultado_id, b));
+      prova.append(b);
+    } else {
+      prova.textContent = l.evento;
+    }
+    const valor = Number(l.valor).toLocaleString("pt-PT", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+    tr.append(el("td", `${lugar}.º`, "lugar"), nome, el("td", l.clube), el("td", valor, "valor-ranking"), prova);
+    corpo.append(tr);
+  });
+  const thead = el("thead");
+  thead.append(cabeca);
+  t.append(thead, corpo);
+  const caixa = el("div", null, "tabela-caixa");
+  caixa.append(t);
+  partes.push(caixa);
+
+  const ids = new Set(comMarca.map((l) => l.ginasta_id));
+  const sem = [...new Map(filtradas.filter((l) => !ids.has(l.ginasta_id)).map((l) => [l.ginasta_id, l.nome])).values()];
+  if (sem.length) {
+    const quem = sem.length <= 4 ? sem.sort((a, b) => a.localeCompare(b, "pt")).join(", ") : `${sem.length} ginastas`;
+    partes.push(el("p", `Sem marca neste ranking: ${quem}.`, "sub"));
+  }
+  return partes;
+}
+
+async function abrirResultadoDoRanking(id, botao) {
+  botao.disabled = true;
+  const { data, error } = await sb.from("resultados").select("*").eq("id", id).maybeSingle();
+  botao.disabled = false;
+  if (error || !data?.rotinas) {
+    botao.title = "Não foi possível abrir o detalhe";
+    return;
+  }
+  abrirResultado(data);
+}
+
+// Geral e modalidades mostram a lista; as outras secções têm ecrã próprio.
 function mostrarVista(v) {
   vista = v;
   const comLista = v === "inscricoes" || v === "geral";
-  const placeholder = v in PLACEHOLDERS;
   $("tabs").classList.toggle("hidden", v !== "inscricoes");
   $("lista").classList.toggle("hidden", !comLista);
   $("ecra-propostas").classList.toggle("hidden", v !== "propostas");
-  $("ecra-placeholder").classList.toggle("hidden", !placeholder);
+  $("ecra-rankings").classList.toggle("hidden", v !== "rankings");
   $("ecra-agenda").classList.toggle("hidden", v !== "agenda");
   $("ecra-utilizadores").classList.toggle("hidden", v !== "utilizadores");
   const ecraEncontros = v === "encontros" || v === "convocatorias";
@@ -6521,7 +6701,7 @@ function mostrarVista(v) {
     $("lista").replaceChildren();
     limparMensagem();
   }
-  if (!placeholder) $("ecra-placeholder").replaceChildren();
+  if (v !== "rankings") $("ecra-rankings").replaceChildren();
   if (v !== "agenda") $("ecra-agenda").replaceChildren();
   if (v !== "utilizadores") $("ecra-utilizadores").replaceChildren();
   if (!ecraEncontros) $("ecra-encontros").replaceChildren();
