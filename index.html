@@ -6569,6 +6569,8 @@ const REGRAS_RANKING = {
     "Soma das 3 melhores notas da Q1 de cada ginasta, em 3 provas diferentes. A nota da Q1 é a rotina 1 + a rotina 2.",
     "Quem tem menos de 3 provas soma só as que tem.",
   ],
+  // Só no DMT: ver compararMarcas()
+  S3_DMT: ["Em caso de empate, fica à frente quem teve a maior dificuldade numa rotina das provas somadas. Se continuar empatado, conta a soma das dificuldades dessas provas."],
   Q1: ["A melhor nota da Q1 numa só prova: rotina 1 + rotina 2."],
   R1: ["A melhor nota na rotina 1 da Q1."],
   R2: ["A melhor nota na rotina 2 da Q1."],
@@ -6587,6 +6589,8 @@ const REGRAS_RANKING = {
     "Somam-se as 3 melhores provas. Quem tem menos de 3 soma só as que tem. Aqui contam todas as provas.",
   ],
 };
+
+const regrasDoRanking = (chave, modalidade) => [...REGRAS_RANKING[chave], ...(REGRAS_RANKING[`${chave}_${modalidade}`] ?? [])];
 
 const filtroRanking = { modalidade: null, escalao: null, genero: "", chave: "S3", ordem: "S3" };
 let dadosRanking = { linhas: [], escaloes: [] };
@@ -6613,7 +6617,17 @@ async function carregarRankings() {
     ecra.replaceChildren(el("h2", "Rankings"), el("p", "Não foi possível carregar os rankings.", "erro"));
     return;
   }
-  const linhas = (data ?? []).map((l) => ({ ...l, nome: primeiroEUltimoNome(l.nome), nomeCompleto: l.nome }));
+  // S3D e S3T não são rankings: são os critérios de desempate do ranking geral do DMT.
+  const criterios = new Map();
+  for (const l of data ?? []) if (["S3D", "S3T"].includes(l.chave)) criterios.set(`${l.ginasta_id} ${l.chave}`, Number(l.valor));
+  const linhas = (data ?? [])
+    .filter((l) => !["S3D", "S3T"].includes(l.chave))
+    .map((l) => ({
+      ...l,
+      nome: primeiroEUltimoNome(l.nome),
+      nomeCompleto: l.nome,
+      desempate: l.chave === "S3" ? ["S3D", "S3T"].map((c) => criterios.get(`${l.ginasta_id} ${c}`) ?? 0) : [0, 0],
+    }));
   const comGinastas = new Set(linhas.map((l) => l.escalao));
   dadosRanking = {
     linhas,
@@ -6677,6 +6691,12 @@ function linhasFiltradasRanking() {
   return dadosRanking.linhas.filter((l) => (!escalao || l.escalao === escalao) && (!genero || l.genero === genero));
 }
 
+// Da melhor para a pior marca, já com o desempate; sem marca vai para o fim. Zero quer dizer mesmo lugar.
+function compararMarcas(a, b) {
+  if (!a || !b) return (a ? 0 : 1) - (b ? 0 : 1);
+  return b.valor - a.valor || b.desempate[0] - a.desempate[0] || b.desempate[1] - a.desempate[1];
+}
+
 // Só abre o detalhe quem pode ler o resultado: o clube, apenas os dos seus ginastas.
 const podeAbrirMarca = (l) => l.resultado_id && (!ehClube() || l.clube === perfil.clube);
 
@@ -6738,8 +6758,8 @@ function conteudoTodasAsMarcas(redesenhar) {
   const colunas = rankingsDe(modalidade).filter(([chave]) => lista.some((g) => g.marcas[chave]));
   if (!colunas.length) return [el("p", "Ainda não há resultados para este filtro.", "vazio")];
   const ordem = colunas.some(([chave]) => chave === filtroRanking.ordem) ? filtroRanking.ordem : colunas[0][0];
-  const valorDe = (g) => (g.marcas[ordem] ? Number(g.marcas[ordem].valor) : -Infinity);
-  lista.sort((a, b) => (valorDe(b) === valorDe(a) ? a.nome.localeCompare(b.nome, "pt") : valorDe(b) > valorDe(a) ? 1 : -1));
+  const comparar = (a, b) => compararMarcas(a.marcas[ordem], b.marcas[ordem]);
+  lista.sort((a, b) => comparar(a, b) || a.nome.localeCompare(b.nome, "pt"));
 
   const melhor = Object.fromEntries(colunas.map(([chave]) =>
     [chave, Math.max(...lista.filter((g) => g.marcas[chave]).map((g) => Number(g.marcas[chave].valor)))]));
@@ -6770,7 +6790,7 @@ function conteudoTodasAsMarcas(redesenhar) {
   const corpo = el("tbody");
   let lugar = 0;
   lista.forEach((g, i) => {
-    if (i === 0 || valorDe(g) !== valorDe(lista[i - 1])) lugar = i + 1; // marcas iguais, mesmo lugar
+    if (i === 0 || comparar(lista[i - 1], g) !== 0) lugar = i + 1; // marcas iguais, mesmo lugar
     const tr = el("tr", null, ehClube() && g.clube === perfil.clube ? "do-clube" : "");
     const nome = el("td");
     nome.title = g.nomeCompleto;
@@ -6807,7 +6827,7 @@ function conteudoTodasAsMarcas(redesenhar) {
   for (const [chave, nome] of colunas) {
     const item = el("div");
     const dd = el("dd");
-    dd.append(...REGRAS_RANKING[chave].map((regra) => el("p", regra)));
+    dd.append(...regrasDoRanking(chave, modalidade).map((regra) => el("p", regra)));
     item.append(el("dt", nome), dd);
     regras.append(item);
   }
@@ -6829,9 +6849,9 @@ function conteudoRanking() {
   const filtradas = linhasFiltradasRanking();
   const comMarca = filtradas
     .filter((l) => l.chave === chave)
-    .sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome, "pt"));
+    .sort((a, b) => compararMarcas(a, b) || a.nome.localeCompare(b.nome, "pt"));
   const partes = [caixaRegras(`Regras: ${nomeRanking}`, listaRegras([
-    ...REGRAS_RANKING[chave],
+    ...regrasDoRanking(chave, modalidade),
     ...(SO_COMPARAVEIS.includes(chave) ? [REGRA_COMPARAVEIS[modalidade]] : []),
     REGRA_GERAL,
   ]))];
@@ -6851,7 +6871,7 @@ function conteudoRanking() {
   const corpo = el("tbody");
   let lugar = 0;
   comMarca.forEach((l, i) => {
-    if (i === 0 || Number(l.valor) !== Number(comMarca[i - 1].valor)) lugar = i + 1; // marcas iguais, mesmo lugar
+    if (i === 0 || compararMarcas(comMarca[i - 1], l) !== 0) lugar = i + 1; // marcas iguais, mesmo lugar
     const tr = el("tr", null, ehClube() && l.clube === perfil.clube ? "do-clube" : "");
     const nome = el("td");
     nome.title = l.nomeCompleto;
@@ -6869,7 +6889,12 @@ function conteudoRanking() {
       prova.append(parcelas);
     } else if (podeAbrirMarca(l)) prova.append(botaoDetalheMarca(l.evento, l, "Ver o detalhe"));
     else prova.textContent = l.evento;
-    tr.append(el("td", `${lugar}.º`, "lugar"), nome, el("td", l.clube), el("td", fmtMarca(l.valor, casas), "valor-ranking"), prova);
+    const total = el("td", fmtMarca(l.valor, casas), "valor-ranking");
+    // Num empate, mostra-se a dificuldade que o decide.
+    if (l.desempate[0] && comMarca.some((o) => o !== l && Number(o.valor) === Number(l.valor))) {
+      total.append(el("div", `dific. ${fmtMarca(l.desempate[0], 1)} · soma ${fmtMarca(l.desempate[1], 1)}`, "prova-marca"));
+    }
+    tr.append(el("td", `${lugar}.º`, "lugar"), nome, el("td", l.clube), total, prova);
     corpo.append(tr);
   });
   const thead = el("thead");

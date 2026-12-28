@@ -11,6 +11,8 @@
 --   na Taça de Portugal, por exemplo, conta só a melhor rotina, e as notas não se comparam.
 -- S3: quem tem menos de 3 provas soma as que tem.
 --   Em evento vai uma linha por prova: «85,11 Nome da prova»; em P, «85,5 7.º/71 Nome da prova».
+--   S3D e S3T (só no DMT) desempatam: a maior dificuldade numa rotina das provas somadas e, depois, a soma
+--   das dificuldades dessas provas.
 -- P = 100 × (participantes − lugar + 1) ÷ (participantes + 5), somando as 3 melhores provas. O lugar é o
 --   da última fase a que o ginasta chegou; os participantes são os da qualificação.
 
@@ -75,11 +77,14 @@ language sql stable security definer set search_path = public as $$
   ),
   -- As melhores Q1 de cada ginasta, uma por prova
   q1_provas as (
-    select x.*, row_number() over (partition by x.ginasta_id order by x.pontuacao desc, x.evento) n
+    select x.*, row_number() over (partition by x.ginasta_id
+             order by x.pontuacao desc, x.d_max desc nulls last, x.d_soma desc nulls last, x.evento) n
     from (
-      select distinct on (r.ginasta_id, r.evento) r.ginasta_id, r.evento, r.pontuacao
-      from res r join somadas s on s.id = r.id
-      order by r.ginasta_id, r.evento, r.pontuacao desc
+      select distinct on (r.ginasta_id, r.evento) r.ginasta_id, r.evento, r.pontuacao, d.d_max, d.d_soma
+      from res r
+      join somadas s on s.id = r.id
+      cross join lateral (select max(rot.d) d_max, sum(rot.d) d_soma from rot where rot.id = r.id) d
+      order by r.ginasta_id, r.evento, r.pontuacao desc, d.d_max desc nulls last, d.d_soma desc nulls last
     ) x
   ),
   marcas as (
@@ -118,6 +123,13 @@ language sql stable security definer set search_path = public as $$
     from q1_provas q
     where q.n <= 3
     group by q.ginasta_id
+    union all
+    select q.ginasta_id, m.chave, m.valor, null, null
+    from (
+      select ginasta_id, max(d_max) d_max, sum(d_soma) d_soma from q1_provas where n <= 3 group by ginasta_id
+    ) q
+    cross join lateral (values ('S3D', q.d_max), ('S3T', q.d_soma)) m(chave, valor)
+    where p_modalidade = 'DMT' and m.valor is not null
   )
   -- Ginastas sem nenhuma marca saem com chave a null, para a página os poder indicar.
   select a.id, a.nome, a.clube, a.genero, a.escalao, t.chave, t.valor, t.evento, t.resultado_id
