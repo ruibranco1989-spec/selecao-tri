@@ -967,10 +967,22 @@ details.proposta-tecnica > summary, details.tec-historico > summary { cursor: po
 .tabela-ranking .lugar { width: 3rem; font-weight: 700; }
 .tabela-ranking .valor-ranking { text-align: right; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tabela-ranking tr.do-clube td { background: var(--brand-soft); }
-.tabela-marcas th, .tabela-marcas td { padding: 10px 9px; }
+.tabela-marcas th, .tabela-marcas td { padding: 10px 6px; }
 .tabela-marcas .valor-ranking { font-weight: 400; }
 .tabela-ranking.tabela-marcas td.melhor-marca { background: var(--ok-bg); color: var(--ok); }
 .tabela-marcas td { vertical-align: top; }
+.parcelas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; font-variant-numeric: tabular-nums; }
+.parcelas strong { font-weight: 600; }
+.regras-ranking { margin: 0 0 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: .9rem; }
+.tabela-caixa + .regras-ranking { margin-top: 18px; }
+.regras-ranking h3 { margin: 0 0 6px; font-size: .95rem; }
+.regras-ranking ul { margin: 0; padding-left: 1.1rem; }
+.regras-ranking li { margin: 3px 0; }
+.regras-ranking dl { display: block; columns: 3 260px; column-gap: 24px; margin: 8px 0 4px; }
+.regras-ranking dl > div { break-inside: avoid; padding-bottom: 12px; }
+.regras-ranking dt { color: inherit; font-weight: 600; }
+.regras-ranking dd { margin: 0; }
+.regras-ranking dd p { margin: 2px 0 0; }
 .prova-marca { margin-top: 2px; font-size: .75rem; font-weight: 400; line-height: 1.25; white-space: normal; color: var(--muted); }
 .melhor-marca .prova-marca { color: inherit; }
 .tabela-marcas td.ordenada, .tabela-marcas td.ordenada .ver-detalhe { font-weight: 700; }
@@ -986,6 +998,7 @@ th.ordenada .ordenar-marca { color: var(--brand); font-weight: 700; }
   .tabela-ranking { font-size: .9rem; }
   .tabela-ranking th, .tabela-ranking td { padding: 8px 6px; }
   .tabela-ranking .lugar { width: 2.2rem; }
+  .parcelas { grid-template-columns: 1fr; gap: 6px; }
 }
 /* ===== Ecrã de entrada (direção B) ===== */
 body.modo-login { background: #fff; }
@@ -6523,6 +6536,7 @@ async function renderGeral(codigo) {
 
 // chave, nome, título curto (coluna em «Todas as marcas»), explicação, casas decimais e, se for só de uma disciplina, qual
 const RANKINGS = [
+  ["S3", "Ranking geral", "Geral", "Soma das 3 melhores notas da Q1.", 2],
   ["Q1", "Total da Q1", "Q1", "Rotina 1 + rotina 2 na mesma prova.", 2],
   ["R1", "Melhor rotina 1", "Rotina 1", "Melhor nota na rotina 1 da Q1.", 2],
   ["R2", "Melhor rotina 2", "Rotina 2", "Melhor nota na rotina 2 da Q1.", 2],
@@ -6535,16 +6549,46 @@ const RANKINGS = [
   ["H", "Maior deslocamento horizontal", "Desl. H", "O mais alto numa rotina.", 2, "TRI"],
   ["E", "Melhor execução", "Exec.", "A mais alta numa rotina.", 2],
   ["P", "Pontos por classificação", "Pontos",
-    "Soma das 3 melhores provas. Em cada uma: 100 × (participantes − lugar + 1) ÷ (participantes + 5).", 1],
+    "Soma dos pontos das 3 melhores classificações.", 1],
 ];
 const TODAS_AS_MARCAS = "TODAS";
 const rankingsDe = (modalidade) => RANKINGS.filter((r) => !r[5] || r[5] === modalidade);
 const fmtMarca = (valor, casas) =>
   Number(valor).toLocaleString("pt-PT", { minimumFractionDigits: casas, maximumFractionDigits: casas });
 
-const NOTA_RANKING_TRI = "Não contam provas em que só vale a melhor rotina (como a Taça de Portugal) nem provas sem tempo de voo.";
+// As regras de cada ranking, mostradas na página. Se o cálculo mudar em rankings(), muda-se aqui também.
+const SO_COMPARAVEIS = ["S3", "Q1", "R1", "R2"];
+const REGRA_COMPARAVEIS = {
+  TRI: "Só contam provas em que a Q1 soma as duas rotinas e tem tempo de voo. Em 2026 ficam de fora a Taça de Portugal e o Coimbra Gymfest 17+ (conta só a melhor rotina) e o Territorial da AGDL (sem tempo de voo).",
+  DMT: "Contam todas as provas em que a Q1 soma as duas rotinas. Em 2026 foram todas.",
+};
+const REGRA_GERAL = "Cada ginasta aparece no escalão em que está inscrito. Marcas iguais ficam no mesmo lugar.";
+const SO_QUEM_CHEGOU = "Só aparece quem lá chegou.";
+const REGRAS_RANKING = {
+  S3: [
+    "Soma das 3 melhores notas da Q1 de cada ginasta, em 3 provas diferentes. A nota da Q1 é a rotina 1 + a rotina 2.",
+    "Quem tem menos de 3 provas soma só as que tem.",
+  ],
+  Q1: ["A melhor nota da Q1 numa só prova: rotina 1 + rotina 2."],
+  R1: ["A melhor nota na rotina 1 da Q1."],
+  R2: ["A melhor nota na rotina 2 da Q1."],
+  Q2: ["A melhor nota oficial da Q2.", SO_QUEM_CHEGOU],
+  F1: ["A melhor nota oficial nesta fase.", SO_QUEM_CHEGOU],
+  F2: ["A melhor nota oficial nesta fase.", SO_QUEM_CHEGOU],
+  D: ["A dificuldade mais alta numa só rotina, em qualquer prova e fase."],
+  T: ["O tempo de voo mais alto numa só rotina, em qualquer prova e fase em que foi medido."],
+  H: ["O deslocamento horizontal mais alto numa só rotina, em qualquer prova e fase."],
+  E: ["A execução mais alta numa só rotina, em qualquer prova e fase. Uma execução de 20,0 não conta, porque é erro de registo."],
+  P: [
+    "Cada classificação vale pontos: 100 × (participantes − lugar + 1) ÷ (participantes + 5).",
+    "Exemplo: um 3.º lugar em 33 participantes vale 100 × 31 ÷ 38 = 81,6 pontos.",
+    "O mesmo lugar vale mais numa prova com mais ginastas: um 1.º lugar vale 61,5 pontos em 8 participantes e 93,4 em 71.",
+    "O lugar é o da última fase a que o ginasta chegou. Os participantes são todos os da lista da Q1.",
+    "Somam-se as 3 melhores provas. Quem tem menos de 3 soma só as que tem. Aqui contam todas as provas.",
+  ],
+};
 
-const filtroRanking = { modalidade: null, escalao: null, genero: "", chave: "Q1", ordem: "Q1" };
+const filtroRanking = { modalidade: null, escalao: null, genero: "", chave: "S3", ordem: "S3" };
 let dadosRanking = { linhas: [], escaloes: [] };
 let pedidoRanking = 0;
 
@@ -6582,8 +6626,8 @@ async function carregarRankings() {
     filtroRanking.escalao = dadosRanking.escaloes[0] ?? "";
   }
   const existe = (chave) => rankingsDe(modalidade).some((r) => r[0] === chave);
-  if (filtroRanking.chave !== TODAS_AS_MARCAS && !existe(filtroRanking.chave)) filtroRanking.chave = "Q1";
-  if (!existe(filtroRanking.ordem)) filtroRanking.ordem = "Q1";
+  if (filtroRanking.chave !== TODAS_AS_MARCAS && !existe(filtroRanking.chave)) filtroRanking.chave = "S3";
+  if (!existe(filtroRanking.ordem)) filtroRanking.ordem = "S3";
   desenharRankings();
 }
 
@@ -6660,6 +6704,27 @@ const nomeCurtoProva = (evento) => evento
   .replace(/ de Infantis, Níveis.*$/, " Infantis")
   .trim();
 
+// Nos rankings que somam provas, «evento» traz uma linha por prova: «85,11 Prova» ou, nos pontos, «85,5 7.º/71 Prova».
+const somaProvas = (chave) => chave === "S3" || chave === "P";
+function parcelasDaSoma(l) {
+  return l.evento.split("\n").map((linha) => {
+    const [, valor, lugar, prova] = linha.match(/^(\S+) (?:(\d+\.º\/\d+) )?(.*)$/);
+    return { valor, lugar: lugar?.replace("/", " em ") ?? "", prova };
+  });
+}
+
+function listaRegras(regras) {
+  const ul = el("ul");
+  for (const regra of regras) ul.append(el("li", regra));
+  return ul;
+}
+
+function caixaRegras(titulo, ...conteudo) {
+  const caixa = el("section", null, "regras-ranking");
+  caixa.append(el("h3", titulo), ...conteudo);
+  return caixa;
+}
+
 // Uma linha por ginasta e uma coluna por marca. Clicar no título de uma coluna ordena por ela.
 function conteudoTodasAsMarcas(redesenhar) {
   const { modalidade, escalao } = filtroRanking;
@@ -6722,8 +6787,8 @@ function conteudoTodasAsMarcas(redesenhar) {
         td.textContent = fmtMarca(l.valor, casas);
       }
       if (l) {
-        // Os pontos somam várias provas: aí diz-se quantas, e os lugares ficam ao passar o rato.
-        const provas = chave === "P" ? l.evento.split(" + ").length : 0;
+        // O ranking geral e os pontos somam várias provas: aí diz-se quantas, e quais ao passar o rato.
+        const provas = somaProvas(chave) ? parcelasDaSoma(l).length : 0;
         td.title = l.evento;
         td.append(el("div", provas ? `${provas} ${provas === 1 ? "prova" : "provas"}` : nomeCurtoProva(l.evento), "prova-marca"));
       }
@@ -6738,23 +6803,38 @@ function conteudoTodasAsMarcas(redesenhar) {
   t.append(thead, corpo);
   const caixa = el("div", null, "tabela-caixa");
   caixa.append(t);
-  const nota = modalidade === "TRI" ? ` Na Q1 e nas rotinas 1 e 2: ${NOTA_RANKING_TRI.charAt(0).toLowerCase()}${NOTA_RANKING_TRI.slice(1)}` : "";
+  const regras = el("dl");
+  for (const [chave, nome] of colunas) {
+    const item = el("div");
+    const dd = el("dd");
+    dd.append(...REGRAS_RANKING[chave].map((regra) => el("p", regra)));
+    item.append(el("dt", nome), dd);
+    regras.append(item);
+  }
   return [
-    el("p", `A melhor marca de cada ginasta em cada ranking. O lugar é o da coluna com a seta: clica no título de outra coluna para ordenar por ela. A verde está a melhor marca de cada coluna. Por baixo de cada marca está a prova onde foi obtida.${nota}`, "sub"),
+    el("p", "A melhor marca de cada ginasta em cada ranking e, por baixo, a prova onde foi obtida. O lugar é o da coluna com a seta: clica no título de outra coluna para ordenar por ela. A verde está a melhor marca de cada coluna.", "sub"),
     caixa,
+    caixaRegras("Regras de cada ranking", regras, listaRegras([
+      `Ranking geral, Q1 e rotinas 1 e 2: ${REGRA_COMPARAVEIS[modalidade].charAt(0).toLowerCase()}${REGRA_COMPARAVEIS[modalidade].slice(1)}`,
+      REGRA_GERAL,
+    ])),
   ];
 }
 
 function conteudoRanking() {
   const { modalidade, escalao, chave } = filtroRanking;
-  const [, , , explicacao, casas] = rankingsDe(modalidade).find((r) => r[0] === chave);
+  const [, nomeRanking, , , casas] = rankingsDe(modalidade).find((r) => r[0] === chave);
   const pontos = chave === "P";
+  const soma = somaProvas(chave);
   const filtradas = linhasFiltradasRanking();
   const comMarca = filtradas
     .filter((l) => l.chave === chave)
     .sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome, "pt"));
-  const nota = modalidade === "TRI" && ["Q1", "R1", "R2"].includes(chave) ? ` ${NOTA_RANKING_TRI}` : "";
-  const partes = [el("p", explicacao + nota, "sub")];
+  const partes = [caixaRegras(`Regras: ${nomeRanking}`, listaRegras([
+    ...REGRAS_RANKING[chave],
+    ...(SO_COMPARAVEIS.includes(chave) ? [REGRA_COMPARAVEIS[modalidade]] : []),
+    REGRA_GERAL,
+  ]))];
 
   if (!comMarca.length) {
     partes.push(el("p", "Ainda não há resultados para este ranking.", "vazio"));
@@ -6763,7 +6843,7 @@ function conteudoRanking() {
 
   const t = el("table", null, "tabela-ranking");
   const cabeca = el("tr");
-  for (const [nome, classe] of [["", "lugar"], ["Ginasta", ""], ["Clube", ""], [pontos ? "Pontos" : "Marca", "valor-ranking"], [pontos ? "Lugares" : "Prova", ""]]) {
+  for (const [nome, classe] of [["", "lugar"], ["Ginasta", ""], ["Clube", ""], [pontos ? "Pontos" : soma ? "Total" : "Marca", "valor-ranking"], [soma ? "Provas que contam" : "Prova", ""]]) {
     const th = el("th", nome, classe);
     th.scope = "col";
     cabeca.append(th);
@@ -6778,7 +6858,16 @@ function conteudoRanking() {
     nome.append(el("strong", l.nome));
     if (!escalao) nome.append(el("div", l.escalao, "sub"));
     const prova = el("td");
-    if (podeAbrirMarca(l)) prova.append(botaoDetalheMarca(l.evento, l, "Ver o detalhe"));
+    if (soma) {
+      const parcelas = el("div", null, "parcelas");
+      for (const { valor, lugar: lugarProva, prova: evento } of parcelasDaSoma(l)) {
+        const p = el("div");
+        p.title = evento;
+        p.append(el("strong", valor), el("div", [lugarProva, nomeCurtoProva(evento)].filter(Boolean).join(" · "), "prova-marca"));
+        parcelas.append(p);
+      }
+      prova.append(parcelas);
+    } else if (podeAbrirMarca(l)) prova.append(botaoDetalheMarca(l.evento, l, "Ver o detalhe"));
     else prova.textContent = l.evento;
     tr.append(el("td", `${lugar}.º`, "lugar"), nome, el("td", l.clube), el("td", fmtMarca(l.valor, casas), "valor-ranking"), prova);
     corpo.append(tr);
