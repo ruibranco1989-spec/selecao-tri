@@ -4,6 +4,7 @@
 -- daqui só recebem nome, clube, género, escalão e a melhor marca. O lugar é calculado na página.
 -- Cálculo: os resultados vêm da tabela resultados (coluna rotinas), por isso atualiza-se sozinho.
 -- Pode correr-se mais do que uma vez.
+-- Precisa da coluna resultados.ano (migracao_ano_resultados.sql).
 --
 -- Chaves: S3 (ranking geral: soma das 3 melhores Q1, no máximo uma por prova), Q1 (soma das duas rotinas), R1 e R2 (melhor 1.ª e 2.ª rotina), Q2, F1 (final), F2 (Final 2 do DMT),
 --   D (dificuldade), T (tempo de voo), H (deslocamento horizontal), E (execução), P (pontos por classificação).
@@ -34,6 +35,7 @@ language sql stable security definer set search_path = public as $$
     from resultados r
     join aceites a on a.id = r.ginasta_id
     where r.modalidade = p_modalidade and r.estado is distinct from 'dns'
+      and r.ano = 2026 -- a época dos rankings; resultados de outros anos só aparecem na ficha
   ),
   rot as (
     select r.id, r.ginasta_id, r.evento, x.ordem,
